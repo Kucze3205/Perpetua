@@ -86,6 +86,23 @@ and the outcome (verdict, token use, wall time, resources).
 The last good state is the last closed one.
 _Avoid_: log, report
 
+**Loop status**:
+The owner's always-current view of the loop: the current iteration, the active
+roles with their models and tools, the task graph and its progress, recent policy
+changes, and token and cache totals. It only shows; it never changes how the loop works.
+_Avoid_: dashboard, monitoring
+
+**Session summary**:
+The owner's view of one finished session: its outcome, token and cache use for the
+whole session, the files it read and wrote shown as a project tree with links to
+each change, and its session timeline.
+
+**Session timeline**:
+The step-by-step course of one session as a transcript: what the agent said, what
+it ran and what came back, which files it read and wrote. It can be followed live
+while the session runs.
+_Avoid_: log, trace
+
 **Policy**:
 The rules and artifacts the policymaker creates and maintains to govern the
 implementation layer: work rules, role instructions, profiles, parameters and

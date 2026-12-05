@@ -80,7 +80,7 @@ Report prose follows the parsed YAML. Its structure is defined by policy work ru
 
 Only scalars in the YAML block. The fields `attempts`, `resume_after`, `kicks`, `kicked`, `fixes`, `cause`,
 `verification`, `verdict`, `improved`, `merged`, `detail`, `model`, `effort`, `turns`, `tokens_*`, `cache_*`, `*_s`,
-`runner`, `branch`, `iteration`, `artifacts` belong to the engine: do not write them (they are dropped).
+`runner`, `branch`, `iteration`, `artifacts`, `limit_snapshots` belong to the engine: do not write them (they are dropped).
 Include resume instructions for every status except `done`; policy defines their wording.
 
 | status | when |

@@ -445,10 +445,11 @@ class World:
         sh(d, "git", "push", "-q", "origin", "main")
 
     def session(self, n, files=None, status="done", report_extra="", session_files=None, exit_code="0", result=None,
-                commit=True, report=True, base=None, delete=(), yaml="", links=None):
+                commit=True, report=True, base=None, delete=(), yaml="", links=None, stream=None):
         """Play the agent of issue `n` and run the epilogue on what it left. `files` are committed on `task/N`
         (`commit=False`: left in the tree; `links`: name -> target of symlinks left there);
-        `session_files` go to `.session/` (report extras, tasks.json, orders.json, requests.json, artifacts/...)."""
+        `session_files` go to `.session/` (report extras, tasks.json, orders.json, requests.json, artifacts/...);
+        `stream`: the events of the session's raw stream."""
         self.n_work += 1
         work = os.path.join(self.tmp, "work%s" % self.n_work)
         sh(self.tmp, "git", "clone", "-q", "--no-hardlinks", "-c", "core.autocrlf=false", self.origin, work)
@@ -476,6 +477,8 @@ class World:
         for p, t in (session_files or {}).items():
             self.write(work, ".session/" + p, t)
         self.write(rt, "agent-exit", exit_code)
+        if stream is not None:
+            self.write(rt, "stream.ndjson", "".join(json.dumps(e) + "\n" for e in stream))
         self.write(rt, "session-start", str(int(datetime.now().timestamp()) - 50))
         self.write(rt, "agent-start", str(int(datetime.now().timestamp()) - 40))
         self.write(rt, "agent-end", str(int(datetime.now().timestamp()) - 10))

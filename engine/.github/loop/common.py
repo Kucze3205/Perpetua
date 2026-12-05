@@ -32,7 +32,7 @@ ITER = "loop:iteration "                 # label `loop:iteration N`: the loop's 
 ROLE = "role:"
 AGENT_STATUSES = {"done", "partial", "blocked", "rejected"}
 # Report fields written only by the engine. An agent's value for them is dropped when its report is published.
-OWNED = ("attempts", "idle_resumes", "head", "resume_after", "kicks", "kicked", "conflicts", "fixes", "cause", "verification", "check", "verdict", "improved",
+OWNED = ("attempts", "idle_resumes", "head", "resume_after", "kicks", "kicked", "fixes", "cause", "verification", "check", "verdict", "improved",
          "merged", "detail", "model", "effort", "turns", "peak_context", "tokens_in", "tokens_out", "cache_read", "cache_write",
          "models", "agent_s", "gate_s", "total_s", "parked_s", "paused_at", "runner", "branch", "iteration", "artifacts",
          "verifier_issue", "verified_commit", "verifier_passed", "owner_accepted", "owner_accepted_commit", "pass", "ordered",
@@ -88,14 +88,14 @@ def cfg():
 
 
 # What `policy/params.yml` may tune, and the kernel's hard cap on each: a policy value above its cap is clamped.
-HARD_CAPS = {"fix_rounds": 5, "successor_generations": 5, "merge_conflict_retries": 5, "backoff_hours": 72, "backoff_steps": 6}
+HARD_CAPS = {"fix_rounds": 5, "successor_generations": 5, "backoff_hours": 72, "backoff_steps": 6}
 
 
 def params():
     p = {"shaper": None, "criterion": "", "models": {"default": "claude-sonnet-5-5"}, "efforts": ["low", "medium", "high"],
          "ceilings": {"job_minutes": 240, "iteration_minutes": None, "max_turns": 150},
          "policymaker_triggers": {"every_iterations": None, "no_progress": None},
-         "limits": {"fix_rounds": 2, "successor_generations": 3, "merge_conflict_retries": 3, "backoff_hours": [1, 5, 24]},
+         "limits": {"fix_rounds": 2, "successor_generations": 3, "backoff_hours": [1, 5, 24]},
          "cadence": {"min_interval_minutes": None, "daily_iterations": None},
          "policymaker_only_roles": ["evaluator", "audit"], "audit_exports_window": 3,
          "stream_retention_iterations": 8, "startup_token_warning": 100000}
@@ -105,7 +105,7 @@ def params():
 def limits():
     """The loop's retry limits from policy, each clamped to 0..its hard cap (a malformed value falls back to the default)."""
     got, out = params()["limits"], {}
-    for key in ("fix_rounds", "successor_generations", "merge_conflict_retries"):
+    for key in ("fix_rounds", "successor_generations"):
         v = got.get(key)
         out[key] = min(max(v, 0), HARD_CAPS[key]) if isinstance(v, int) and not isinstance(v, bool) else params_default(key)
     steps = got.get("backoff_hours")
@@ -115,7 +115,7 @@ def limits():
 
 
 def params_default(key):
-    return {"fix_rounds": 2, "successor_generations": 3, "merge_conflict_retries": 3}[key]
+    return {"fix_rounds": 2, "successor_generations": 3}[key]
 
 
 def cadence():

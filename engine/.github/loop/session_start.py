@@ -109,7 +109,7 @@ def resolve(n):
         closing.close_out(n, i, "blocked", {"cause": "start:start-branch"}, why)
         watchdog.reconcile()
         raise SystemExit(why)
-    c.edit_labels(n, remove=["blocked:rate-limit", "conflict"])
+    c.edit_labels(n, remove=["blocked:rate-limit"])
     agent = options["kind"] == "agent"
     c.set_output(**options, start=start, consented="true" if granted else "false",
                  tool="Claude Code" if agent else "", tool_version=str(c.cfg()["cli_version"]) if agent else "",

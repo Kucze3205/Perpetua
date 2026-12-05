@@ -19,7 +19,6 @@ import common as c
 import iteration as it
 import iteration_start as start
 import managed_resources as resources
-import policy_script
 import session_context
 import session_inputs
 import session_startup
@@ -77,15 +76,15 @@ def script_outputs(cwd, activation):
 
     with inside(cwd):
         judged(trigger_output)
-        loop_state = judged(state_output)
+        staged = judged(state_output)
         judged(startup_output)
         judged(graph_rules_output)
         own = os.path.join(resources.ROOT, "layer-rules.py")
         if os.path.isfile(own) and not (os.path.isfile(active) and filecmp.cmp(own, active, shallow=False)):
             # a changed `layer-rules.py` judges the next change: its answer is checked here, its verdict by `layer_rules` then
             judged(it.policy_errors, "layer-rules.py", resources.layer_facts(".", activation))
-        found += judged(shaper_output, loop_state) or []
-    return [] if check_results.planned() else found
+        found += judged(shaper_output, staged or {}) or []
+    return [] if check_results.planned() else list(dict.fromkeys(found))      # a script shaper's graph meets graph-rules again
 
 
 @contextlib.contextmanager
@@ -100,6 +99,7 @@ def inside(cwd):
 
 
 def shaper_role():
+    """The shaper `policy/params.yml` names, when it has a profile (None: `shaper` reports why not)."""
     shaper = c.load_yaml(resources.PARAMS).get("shaper")
     return shaper if isinstance(shaper, str) and shaper in c.profiles() else None
 
@@ -117,21 +117,26 @@ def sample_state():
 
 
 def trigger_output():
+    """`policymaker-trigger.py` on the facts of the start of an iteration (`iteration_start.policymaker_due`)."""
     start.trigger_reason(it.run_policy_script("policymaker-trigger.py", {
         "iteration": 1, "no_progress": 0, "triggers": c.params()["policymaker_triggers"], "audit_changed": False,
         "new_outboxes": [], "startup_pending": False}))
 
 
 def state_output():
-    """The `loop_state` `session-state.py` gives the shaper (the Policymaker when no shaper is set) on the sample state;
-    None: no script, or no loop state."""
+    """What `session-state.py` stages for the shaper (the Policymaker when no shaper is set) on the sample state, as
+    {path under `.session/`: value}; empty: no script."""
     out = it.run_policy_script("session-state.py", {
         "role": shaper_role() or "policymaker", "state": sample_state(), "outboxes": [], "full": True, "checkout": "",
         "records": [], "reports": []}, max_bytes=session_context.STATE_BYTES)
-    return session_context.accepted(out)[1] if out is not None else None
+    if out is None:
+        return {}
+    files, loop_state = session_context.accepted(out)
+    return dict(files, **({"loop-state.json": loop_state} if loop_state is not None else {}))
 
 
 def startup_output():
+    """`session-startup.py` on the facts of a session shown its task and its role's skill (`session_startup.settle`)."""
     documents = {".session/issue.md": "A sample task.\n", ".session/role/SKILL.md": "---\nname: sample\n---\nA sample role.\n"}
     out = it.run_policy_script("session-startup.py", {
         "role": shaper_role() or "policymaker", "model": "default", "limit": c.params()["startup_token_warning"],
@@ -142,6 +147,7 @@ def startup_output():
 
 
 def graph_rules_output():
+    """`graph-rules.py` on a one-task graph of the shaper (`iteration.validate_tasks`)."""
     role = shaper_role()
     if role:
         it.policy_errors("graph-rules.py", {
@@ -149,10 +155,11 @@ def graph_rules_output():
             "taken": [], "roles": {name: profile["layer"] for name, profile in c.profiles().items()}})
 
 
-def shaper_output(loop_state):
-    """A script shaper's command runs on a copy of the tree with the `.session/` inputs a shaper is staged with (`loop_state`:
-    what `session-state.py` gave it); the `.session/tasks.json` it leaves meets the task-graph rules of the run of an
-    iteration (`iteration.validate_tasks`)."""
+def shaper_output(staged):
+    """A script shaper's command runs on a copy of the tree with the `.session/` inputs a shaper is staged with (`staged`:
+    what `session-state.py` gave it, and the capabilities), within its session's time; the `.session/tasks.json` it leaves
+    meets the task-graph rules of the run of an iteration (`iteration.validate_tasks`). A graph longer than the engine
+    reads of a bundle's output (`check_results.HEAD`) is not judged here: the iteration reads it whole."""
     role = shaper_role()
     profile = c.profiles().get(role) if role else None
     if not profile or profile.get("agent") is not False or not profile.get("command"):
@@ -162,21 +169,21 @@ def shaper_output(loop_state):
         tree = os.path.join(bundle, "tree")
         shutil.copytree(".", tree, symlinks=True, ignore=shutil.ignore_patterns(".git"))
         os.makedirs(os.path.join(tree, ".session"), exist_ok=True)
-        inputs = {"capabilities.json": session_inputs.capabilities()}
-        if loop_state is not None:
-            inputs["loop-state.json"] = loop_state
-        for name, value in inputs.items():
-            with open(os.path.join(tree, ".session", name), "w", encoding="utf-8", newline="\n") as fh:
-                json.dump(value, fh)
+        for path, value in dict(staged, **{"capabilities.json": session_inputs.capabilities()}).items():
+            session_context.write(os.path.join(tree, ".session"), path, value)
         with open(os.path.join(bundle, "run.sh"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write('cd "$(dirname "$0")/tree" && bash -c %s >/dev/null 2>&1 && cat .session/tasks.json\n'
                      % shlex.quote(profile["command"]))
-        out = check_results.run_bundle(bundle, policy_script.MINUTES, "script shaper %s" % role, keep=check_results.HEAD)
+        ceiling = c.params()["ceilings"]["job_minutes"]
+        minutes = min(int(profile.get("timeout_minutes") or ceiling), ceiling)
+        out = check_results.run_bundle(bundle, minutes, "script shaper %s" % role, keep=check_results.HEAD)
     finally:
         shutil.rmtree(bundle, ignore_errors=True)
     code, text = check_results.script_output("shaper command", out, check_results.HEAD)
     if code != "0":
         return ["script shaper `%s`: its command exited with %s or wrote no `.session/tasks.json`" % (role, code)]
+    if len(text) >= check_results.HEAD:
+        return []
     try:
         doc = json.loads(text)
     except ValueError:

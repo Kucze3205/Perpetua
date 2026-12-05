@@ -11,6 +11,7 @@ import iteration as it
 import iteration_start as start
 import merge
 import policy_check
+import session_context
 from session_fixtures import LayeredSessionCase
 
 
@@ -123,6 +124,15 @@ class ScriptOutputsTest(PolicyCheckCase):
             with self.assertRaisesRegex(it.PolicyScriptError, "`reason` is refused"):
                 start.policymaker_due(1)
 
+    def test_the_session_state_rule_is_the_one_staging_applies(self):
+        bundle = os.path.join(self.w.tmp, "bundle")
+        shutil.copytree(os.path.join(self.w.loop, "policy"), os.path.join(bundle, "policy"))
+        facts = {"role": "orchestrator", "state": {}, "outboxes": [], "full": True, "checkout": "", "records": [], "reports": []}
+        with mock.patch.object(session_context, "MAX_FILES", 0):
+            self.assertTrue(any(r.startswith("policy/session-state.py: `files`") for r in policy_check.reasons(self.w.loop)))
+            with self.assertRaisesRegex(it.PolicyScriptError, "session-state.py: `files`"):
+                session_context.settle(bundle, facts, os.path.join(self.w.tmp, "staged"))
+
     def test_while_the_checks_are_planned_a_stand_in_output_is_no_reason(self):
         self.script("policymaker-trigger.py", {"reason": 5})
         with check_results.planning(os.path.join(self.w.tmp, "plan")) as plan:
@@ -139,6 +149,7 @@ class ScriptShaperTest(PolicyCheckCase):
         self.w.write(self.w.loop, "policy/params.yml", fakes.POLICY_PARAMS.replace("orchestrator", "planner"))
         write = "" if tasks is None else (
             "json.load(open('.session/loop-state.json'))\njson.load(open('.session/capabilities.json'))\n"
+            "json.load(open('.session/history/manifest.json'))\n"
             "open('.session/tasks.json', 'w').write(json.dumps({'tasks': %r}))\n" % (tasks,))
         self.w.write(self.w.loop, "execution/plan.py", "import json\n" + write)
         return policy_check.reasons(self.w.loop)

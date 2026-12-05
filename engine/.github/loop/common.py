@@ -43,7 +43,7 @@ DEFAULT_TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Skill", "Bash(git:*)"
 DEFAULTS = {
     "resources": {"format": "layered"},
     "cli_version": "2.1.284",
-    "author": {"name": "", "email": ""},
+    "author": None,
     "owner": "",
     "idle_resumes": 3,
     "policy_passes_notice": 10,

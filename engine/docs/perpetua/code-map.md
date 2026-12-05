@@ -104,7 +104,9 @@ name a provider; the tool a session installs is named from the engine's output (
 
 `loop.py` commands: `check-autopilot`, `check-credentials`, `session-settings`, `stage-inputs`, `take-results`,
 `watch`, `resume-after-limit`. The engine sets its own git identity on every call that writes history
-(`git_identity.py`, used by `common.git`); no command configures git.
+(`git_identity.py`, used by `common.git` and by the admission of session output); no command configures git. With
+`author` in `engine.yml` the owner is author and committer of every commit of the loop; without it the admission commit
+is by `executor` and the engine's own commits by the Actions bot.
 
 Commits on the default branch read `<who> #<n>: <what>`, where *who* is the role or the engine step that writes:
 

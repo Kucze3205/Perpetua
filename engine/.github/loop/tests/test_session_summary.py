@@ -50,7 +50,7 @@ class SessionSummaryTest(unittest.TestCase):
 
     def test_header_tables_timeline_files_result_in_that_order(self):
         text = self.render()
-        heads = ["## ✅ worker #7: done", "| claude-x | low | 3 | 1m 15s | 900 |", "| 400 | 50 | **75%** |",
+        heads = ["## ✅ worker #7: done", "| claude-x | low | 3 | 1m 15s | 900 |", "| 400 | 300 | 90 | 50 | **75%** |",
                  "### Session timeline", "### Files", "### Result"]
         self.assertEqual([text.index(h) for h in heads], sorted(text.index(h) for h in heads))
         self.assertTrue(text.rstrip().endswith("Did the thing."))
@@ -74,6 +74,21 @@ class SessionSummaryTest(unittest.TestCase):
     def test_thinking_text_unfolds_when_the_model_gives_it(self):
         stream = [assistant("m1", [{"type": "thinking", "thinking": "because"}, {"type": "text", "text": "ok"}])]
         self.assertIn("<details><summary>🧠 thinking · ~1 tokens</summary><i>because</i></details>", self.render(stream))
+
+    def test_the_policymaker_tokens_show_cache_read_and_write_apart(self):
+        report = REPORT.replace("tokens_out: 50", "tokens_out: 2866") \
+            .replace("cache_read: 300", "cache_read: 94010").replace("cache_write: 90", "cache_write: 8390")
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            text = summary.render(386, "policymaker", report, [], set())
+        self.assertIn("| Input | Cache read | Cache write | Output | Cache hit |", text)
+        self.assertIn("| 102 410 | 94 010 | 8 390 | 2 866 | **92%** |", text)
+
+    def test_an_unmeasured_peak_context_is_a_dash_not_zero(self):
+        for missing in (REPORT.replace("peak_context: 900\n", ""), REPORT.replace("peak_context: 900", "peak_context: null")):
+            with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+                text = summary.render(7, "worker", missing, [], set())
+            self.assertIn("| claude-x | low | 3 | 1m 15s | – |", text)
+            self.assertNotIn("| 0 |", text)
 
     def test_a_session_without_a_stream_still_has_its_header_and_result(self):
         text = self.render(stream=[])

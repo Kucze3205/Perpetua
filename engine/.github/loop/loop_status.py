@@ -148,7 +148,8 @@ def role_row(s):
     total = t["in"] + t["cache_read"] + t["cache_write"]
     hit = "%d%%" % round(100 * t["cache_read"] / total) if total else "–"
     model = (s.get("model") or "script").replace("claude-", "")
-    return "| %s #%s | %s | %s | %s | %s | %s |" % (s["role"], s["issue"], model, s.get("effort") or "–", k(total), k(t["out"]), hit)
+    return "| %s #%s | %s | %s | %s | %s | %s | %s | %s |" % (s["role"], s["issue"], model, s.get("effort") or "–", k(total),
+                                                        k(t["cache_read"]), k(t["cache_write"]), k(t["out"]), hit)
 
 
 def roles(sessions, not_needed=None):
@@ -156,8 +157,8 @@ def roles(sessions, not_needed=None):
     skip = ["", "Policymaker: not needed — %s" % not_needed] if not_needed else []
     if not sessions:
         return "\n".join(["### Active roles", "_no sessions yet_"] + skip)
-    return "\n".join(["### Active roles", "| Role | Model | Effort | Input | Output | Cache hit |",
-                      "|---|---|---|---:|---:|---:|"] + [role_row(s) for s in sessions] + skip)
+    return "\n".join(["### Active roles", "| Role | Model | Effort | Input | Cache read | Cache write | Output | Cache hit |",
+                      "|---|---|---|---:|---:|---:|---:|---:|"] + [role_row(s) for s in sessions] + skip)
 
 
 def task_graph(tasks, sessions, v):

@@ -40,7 +40,7 @@ PATCHED = ["variable", "issue", "list_issues", "create_issue", "edit_labels", "c
            "post_comment", "patch_comment", "blockers", "blocking", "add_blocker", "workflow_run", "run_list",
            "list_artifacts", "delete_artifact", "cancel_run", "recent_closed", "gh", "pr_for_branch", "open_pr", "run_tokenless",
            "edit_issue_body", "pin_issue"]
-PROVIDER_PATCHED = ["probe_limit"]       # the session provider's own check of a limit, on the network
+PROVIDER_PATCHED = ["probe_limit", "model_unavailable"]       # the session provider's own check of a limit, on the network
 GH_HANDLED = {("run", "download"), ("release", "create"), ("release", "upload"), ("release", "download")}
 
 
@@ -143,6 +143,7 @@ class FakeHub:
         self.dispatch_refused = False       # GitHub refuses every dispatch (after the engine's retries)
         self.checked = []                   # the purposes of the bundles "Check the results" ran (and left a result of), in order
         self.decided = []                   # the same for "Decide whether the Policymaker runs"
+        self.gone_models = set()            # model ids the provider does not know (the start-of-session check)
         self.limit = (True, None)           # the engine's own probe of a usage limit: (limited, reset)
 
     def ts(self):
@@ -279,6 +280,9 @@ class FakeHub:
 
     def probe_limit(self):
         return self.limit
+
+    def model_unavailable(self, model):
+        return model in self.gone_models
 
     def gh(self, *args, inp=None, check=True):
         """The `gh` calls the tests rely on (only recorded). Any other call, `api` ones included, fails: a helper built on

@@ -52,6 +52,7 @@ jobs:
       role: ${{ steps.settings.outputs.role }}
       provider: ${{ steps.settings.outputs.provider }}
       model: ${{ steps.settings.outputs.model }}
+      unavailable: ${{ steps.settings.outputs.unavailable }}
       effort: ${{ steps.settings.outputs.effort }}
       tool: ${{ steps.settings.outputs.tool }}
       tool_version: ${{ steps.settings.outputs.tool_version }}
@@ -114,6 +115,7 @@ jobs:
           KIND: ${{ steps.settings.outputs.kind }}
           PROVIDER: ${{ steps.settings.outputs.provider }}
           MODEL: ${{ steps.settings.outputs.model }}
+          UNAVAILABLE: ${{ steps.settings.outputs.unavailable }}
           EFFORT: ${{ steps.settings.outputs.effort }}
           TOOLS: ${{ steps.settings.outputs.tools }}
           MAX_TURNS: ${{ steps.settings.outputs.max_turns }}

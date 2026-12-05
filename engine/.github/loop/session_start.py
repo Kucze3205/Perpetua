@@ -41,6 +41,11 @@ def secret_pool():
     return sorted(k for k in (step.get("env") or {}) if k not in session_provider.secrets())
 
 
+def alias_of(i, role, p):
+    # the Policymaker's alias is only the one in its session profile; a task's label goes before its role's profile
+    return (p.get("model") if role == "policymaker" else c.label_value(c.label_names(i), "model:") or p.get("model")) or "default"
+
+
 def session_options(i, role, p):
     """Execution parameters shared by prep and the startup recheck. ValueError: the session's model alias names no
     provider + model pair this loop has (`model_alias`)."""
@@ -48,9 +53,7 @@ def session_options(i, role, p):
     ceil = c.params()["ceilings"]
     lim = json.loads(c.marker(i["body"], "limits") or "{}")
     agent = p.get("agent") is not False
-    # the Policymaker's alias is only the one in its session profile; a task's label goes before its role's profile
-    alias = (p.get("model") if role == "policymaker" else c.label_value(labels, "model:") or p.get("model")) or "default"
-    chosen = model_alias.resolve(alias) if agent else {"provider": "", "model": ""}
+    chosen = model_alias.resolve(alias_of(i, role, p)) if agent else {"provider": "", "model": ""}
     effort = p["effort"] if role == "policymaker" else c.label_value(labels, "effort:") or p.get("effort") or "medium"
     cfg = c.cfg()
     gate_min = int(cfg["gate"].get("timeout_minutes") or 0) if cfg["gate"]["kind"] == "script" else 0
@@ -105,6 +108,18 @@ def resolve(n):
         closing.close_out(n, i, "blocked", {"cause": "start:model-alias"}, "The session did not start: %s." % error)
         watchdog.reconcile()
         raise SystemExit(str(error))
+    unavailable = ""
+    if options["kind"] == "agent" and session_provider.get(options["provider"]).model_unavailable(options["model"]):
+        gone = {"alias": alias_of(i, role, p), "provider": options["provider"], "model": options["model"]}
+        if role != "policymaker":       # not an agent error: no crash, no resume, no other model in its place
+            why = "The session did not start: model unavailable (alias `%s`, provider `%s`, model `%s`)." % (
+                gone["alias"], gone["provider"], gone["model"])
+            closing.close_out(n, i, "blocked", {"cause": "start:model-unavailable"}, why)
+            watchdog.reconcile()
+            raise SystemExit(why)
+        # the Policymaker is the one who can fix the alias: it starts on the provider's default model and is told
+        options = dict(options, provider=session_provider.DEFAULT, model=session_provider.get().DEFAULT_MODEL)
+        unavailable = json.dumps(gone)
     branch = "task/%s" % n
     has = c.git(".", "ls-remote", "--exit-code", "--heads", "origin", branch, check=False, remote=True).returncode == 0
     wanted = c.marker(i["body"], "start-branch")
@@ -119,7 +134,7 @@ def resolve(n):
     provider = session_provider.get(options["provider"])
     c.set_output(**options, start=start, consented="true" if granted else "false",
                  tool=provider.TOOL if agent else "", tool_version=provider.tool_version() if agent else "",
-                 secrets="|%s|" % "|".join(names) if names else "")
+                 secrets="|%s|" % "|".join(names) if names else "", unavailable=unavailable)
 
 
 def session_contract(role, profile, labels):
@@ -170,6 +185,9 @@ def stage(n, work, trusted, bundle):
         options = session_options(i, role, p)
     except ValueError as error:
         raise SystemExit("invalid session profile: " + str(error))
+    notice = os.environ.get("UNAVAILABLE") or ""      # prep found the Policymaker's own model gone and chose the default
+    if notice:
+        options = dict(options, model=session_provider.get().DEFAULT_MODEL)
     # Real workflow sessions carry KIND. Test/finalize callers may have unrelated MODEL env values.
     if "KIND" in os.environ:
         for key, value in options.items():
@@ -182,6 +200,9 @@ def stage(n, work, trusted, bundle):
     if os.path.isdir(sess):
         shutil.rmtree(sess)
     os.makedirs(sess, exist_ok=True)
+    if notice and role == "policymaker":
+        with open(os.path.join(sess, "model-unavailable.json"), "w", encoding="utf-8") as fh:
+            fh.write(notice)
     os.makedirs(trusted, exist_ok=True)
     os.makedirs(os.path.join(work, ".git", "info"), exist_ok=True)
     with open(os.path.join(work, ".git", "info", "exclude"), "a", encoding="utf-8") as fh:

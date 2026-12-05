@@ -75,6 +75,12 @@ continue through protected/write checks and the accepted-tree change gate.
 
 ## Layer rules and activation validation
 
+All of the following is one **policy check** (`policy_check.reasons(tree, activation)`): its rules each return the reasons a
+tree's definitions are refused, and a merge of a change to `execution/` or `policy/` reports all of them (`invalid-resources`).
+`policy/params.yml` holds only the engine's knobs, the fields with a default in `common.PARAMS_DEFAULTS` (any key under
+`models`, whose keys are the policy's aliases): a field the engine does not read, such as `context.foo` or the removed
+`limits.merge_conflict_retries`, fails the check; the policy keeps its own knobs in its own files in `policy/`.
+
 The engine checks the structure of the catalog (valid YAML, role names, one profile per role, no `layer` field, no links,
 no Policymaker profile in a layer) and the shaper: `shaper` in `policy/params.yml` must name a role with an execution
 profile and a complete skill (or, for `agent: false`, a `command`); outside setup it is never unset. Which layer a role

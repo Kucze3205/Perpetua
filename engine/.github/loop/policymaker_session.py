@@ -16,6 +16,7 @@ def profile():
     tune = c.params().get("policymaker_session") or {}
     if not isinstance(tune, dict) or set(tune) - {"model", "effort", "max_turns", "timeout_minutes"}:
         raise ValueError("policymaker_session supports only model, effort, max_turns and timeout_minutes")
+    tune = {key: value for key, value in tune.items() if value is not None}       # null: the engine's own setting
     for key, allowed in (("model", "models"), ("effort", "efforts")):
         value = tune.get(key, base[key])
         if value not in ceilings[allowed]:

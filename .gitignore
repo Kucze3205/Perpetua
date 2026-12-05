@@ -1,3 +1,8 @@
 __pycache__/
 *.pyc
 .tmp-*/
+e2e/out*/
+.claude/
+assets/
+prototypes/
+docs/research/modele-claude-koszt-vs-inteligencja.md

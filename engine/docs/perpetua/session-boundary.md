@@ -229,7 +229,8 @@ Only the owner adds a provider, in the engine zone; the Policymaker only picks o
 2. Store its credential as a repository secret and wire it in `.github/workflows/session.yml` on the three steps that
    carry `CLAUDE_CODE_OAUTH_TOKEN` (*Check the <tool> credential*, the session step, *Ask <tool> about its usage limit*),
    gated on the provider: `NAME: ${{ needs.prep.outputs.provider == '<name>' && secrets.NAME || '' }}`. It reaches no
-   other session and no job that holds the GitHub token; an engine update rewrites `session.yml`, so wire it again after one.
+   other session and no job that holds the GitHub token. An engine update rewrites `session.yml` and `session_provider.py`:
+   wire the secret and add the module to `PROVIDERS` again after one (the provider's own two files stay).
 3. Name it in an alias under `models` in `policy/params.yml` (`fast: {provider: <name>, model: <model id>}`).
 
 `run` has to give the engine what a Claude session gives it, so that the owner and the Policymaker see no difference:

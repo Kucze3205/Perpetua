@@ -267,7 +267,7 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prep.outputs.provider == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
-          code=$(bash "$RUNNER_TEMP/trusted/provider.sh" credential)
+          code=$(bash "$RUNNER_TEMP/trusted/provider.sh" credential) || true
           echo "credential check: HTTP $code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           case "$code" in 401|403) echo dead=true >> "$GITHUB_OUTPUT" ;; esac

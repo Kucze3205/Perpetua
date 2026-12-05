@@ -36,5 +36,5 @@ def result(tmp, exit_code):
     tokens = d.get("tokens") or {}
     return {"cause": cause, "limited": bool(d.get("limited")), "reset": None,
             "usage": {"turns": d.get("turns"), "peak_context": None, "tokens_in": tokens.get("in", 0), "tokens_out": tokens.get("out", 0),
-                      "cache_read": 0, "cache_write": 0, "models": None},
+                      "cache_read": None, "cache_write": None, "models": None},
             "limits": None}

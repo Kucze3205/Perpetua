@@ -98,7 +98,7 @@ def params():
          "limits": {"fix_rounds": 2, "successor_generations": 3, "merge_conflict_retries": 3, "backoff_hours": [1, 5, 24]},
          "cadence": {"min_interval_minutes": None, "daily_iterations": None},
          "policymaker_only_roles": ["evaluator", "audit"], "audit_exports_window": 3,
-         "stream_retention_iterations": 8, "startup_token_warning": 100000}
+         "stream_retention_iterations": 8, "startup_token_warning": 100000, "owner_gate": {"reserved_paths": []}}
     return merged(p, load_yaml(resources.PARAMS))
 
 

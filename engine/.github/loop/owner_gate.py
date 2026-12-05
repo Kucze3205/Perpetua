@@ -6,7 +6,7 @@ keeps every change waiting for the owner. Only `gate.kind: owner` waits for the 
 import common as c
 import managed_resources as resources
 
-# The one text of the routine merge: the verdict's `detail` here, the iteration record's annotation elsewhere.
+# The one text of the routine merge: the verdict's `detail`; the iteration record's annotation is to reuse it, not copy it.
 ROUTINE = "routine change outside the owner's reserved paths, not evaluated"
 
 

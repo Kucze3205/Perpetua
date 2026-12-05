@@ -45,6 +45,10 @@ class ReservedPathsTest(ReservedPaths):
         t = self.work({"src/parse.py": "P", "docs/method.md": "M"})
         self.assert_waits_for_the_owner(t, "src/parse.py", "docs/method.md")
 
+    def test_a_change_only_in_the_list_waits_for_the_owner(self):
+        t = self.work({"docs/method.md": "M"})
+        self.assert_waits_for_the_owner(t, "docs/method.md")
+
     def test_a_failed_check_merges_nothing_and_asks_nobody(self):
         t = self.work({"src/a.txt": "NOCHECK"})
         self.assertIsNone(self.w.origin_file("src/a.txt"))

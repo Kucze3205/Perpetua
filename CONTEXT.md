@@ -65,6 +65,17 @@ One agent run in one job, working one issue under one role. An iteration is
 made of sessions.
 _Avoid_: run
 
+**Session provider**:
+The provider whose native CLI runs a session from start to end, chosen when the
+session starts. Claude ships with the engine; a loop may add others.
+_Avoid_: backend, runtime
+
+**Model alias**:
+A name in the policy for one provider + model pair. Every role, the
+policymaker included, names its model by alias in exactly one place; a task may
+name another. An alias may only name a model its provider currently offers.
+_Avoid_: model id, model ceiling
+
 **Startup package**:
 The engine instructions and declared documents a model Session reads before its
 work. Its size is estimated separately from later reads and active context.
@@ -203,7 +214,8 @@ _Avoid_: monitoring, telemetry
 **Change gate**:
 The verdict "not worse than what is accepted" that a piece of work must get
 before it enters the main line. Issued by the evaluator or the owner, as the
-setup map decides.
+setup map decides. Under the owner's gate, work that touches none of the paths
+the owner reserves for themselves passes on the check alone.
 _Avoid_: review, merge check
 
 **Setup baseline**:

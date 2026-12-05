@@ -65,6 +65,19 @@ One agent run in one job, working one issue under one role. An iteration is
 made of sessions.
 _Avoid_: run
 
+**Session provider**:
+The agent CLI a Session runs on from its start to its end, with its credential,
+chosen when the session starts. The engine reaches a CLI only through it and gets
+back the same result from every provider: status, usage limit and its reset time,
+tokens, timeline. Claude ships with the engine; only the owner adds another.
+_Avoid_: backend, router, adapter, runtime
+
+**Model alias**:
+A name in the policy for one provider + model pair. Every role, the
+policymaker included, names its model by alias in exactly one place; a task may
+name another. An alias may only name a model its provider currently offers.
+_Avoid_: model id, model ceiling
+
 **Startup package**:
 The engine instructions and declared documents a model Session reads before its
 work. Its size is estimated separately from later reads and active context.
@@ -85,6 +98,23 @@ iteration ends, closed or failed: its starting state, the tasks as planned,
 and the outcome (verdict, token use, wall time, resources).
 The last good state is the last closed one.
 _Avoid_: log, report
+
+**Loop status**:
+The owner's always-current view of the loop: the current iteration, the active
+roles with their models and tools, the task graph and its progress, recent policy
+changes, and token and cache totals. It only shows; it never changes how the loop works.
+_Avoid_: dashboard, monitoring
+
+**Session summary**:
+The owner's view of one finished session: its outcome, token and cache use for the
+whole session, the files it read and wrote shown as a project tree with links to
+each change, and its session timeline.
+
+**Session timeline**:
+The step-by-step course of one session as a transcript: what the agent said, what
+it ran and what came back, which files it read and wrote. It can be followed live
+while the session runs.
+_Avoid_: log, trace
 
 **Policy**:
 The rules and artifacts the policymaker creates and maintains to govern the
@@ -186,7 +216,8 @@ _Avoid_: monitoring, telemetry
 **Change gate**:
 The verdict "not worse than what is accepted" that a piece of work must get
 before it enters the main line. Issued by the evaluator or the owner, as the
-setup map decides.
+setup map decides. Under the owner's gate, work that touches none of the paths
+the policy reserves for the owner passes on the check alone.
 _Avoid_: review, merge check
 
 **Setup baseline**:

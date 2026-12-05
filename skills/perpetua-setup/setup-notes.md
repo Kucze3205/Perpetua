@@ -63,6 +63,7 @@ Before starting a ticket and whenever its scope grows, check whether it still fi
 | Cadence, criterion | cadence "iteration after iteration"; design criterion "shortest wall-clock time to the goal" |
 | Execution-layer organization | not a topic for the owner: setup does not ask about an orchestrator. It installs the roles the Policymaker can use and selects the generic orchestrator as the shaper, since the loop does not arm without one; the first Policymaker session decides how the execution layer works, including the shaper's form (a model role or a script rule) |
 | Accepted limits | the engine's limits (`limits` in `engine.yml`) |
+| Commit identity | `author` in `engine.yml` is `null`: setup proposes the owner's git identity (`git config user.name` / `user.email`) as author and committer of every commit of the loop; without it, session output is admitted by `executor` and the engine commits as the Actions bot |
 | Starting roles | existing skills first, a new skill only when nothing fits |
 | Evaluator | the Policymaker owns the evaluator; it changes only through the evaluator verifier |
 | Goal gate | **none** for the goal gate; without an accepted gate the loop never declares its own end |
@@ -70,7 +71,7 @@ Before starting a ticket and whenever its scope grows, check whether it still fi
 
 **Architecture decisions.** The shipped defaults are GitHub Actions, a Claude subscription, and GitHub issue owner requests. The engine is a copy owned by this repo; the owner may change any starting architecture choice during setup. Record the decision in this file while the map is active and in the implementing configuration, code and `docs/perpetua/engine.md`. For each change, name the specific guarantee lost and any replacement, rather than a generic warning. For example:
 
-- A different provider removes the shipped Claude credential probe and subscription-limit parking/reset guarantees until equivalent behavior is implemented and checked.
+- A different session provider goes behind the engine's session-provider extension point (`docs/perpetua/session-boundary.md`, "Session providers"); until it implements and checks its credential probe and subscription-limit parking/reset, those guarantees are lost.
 - A different owner-request channel removes the issue-close acceptance/refusal, frozen-payload checks and close-event/watchdog wake-ups unless replacements implement them.
 - A different execution substrate removes reliance on GitHub Actions workflow permissions, runner isolation and watchdog scheduling; identify which controls the replacement supplies.
 

@@ -1,4 +1,5 @@
 """What the owner sees in history: who wrote a commit and what its message says."""
+import json
 import os
 import subprocess
 import tempfile
@@ -6,6 +7,7 @@ import unittest
 from unittest import mock
 
 import fakes
+import executor_boundary
 from fakes import common as c
 from fakes import iteration as it, task
 import merge
@@ -34,9 +36,14 @@ class IdentityTest(unittest.TestCase):
         bot = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
         self.assertEqual(self.commit_in_a_bare_machine({"name": "", "email": ""}), bot + "|" + bot)
 
-    def test_a_named_author_is_the_author_and_the_bot_still_commits(self):
+    def test_a_named_author_is_the_author_and_the_committer(self):
         got = self.commit_in_a_bare_machine({"name": "Ada", "email": "ada@example.test"})
-        self.assertEqual(got, "Ada <ada@example.test>|github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>")
+        self.assertEqual(got, "Ada <ada@example.test>|Ada <ada@example.test>")
+
+    def test_a_null_or_half_named_author_is_no_author(self):
+        bot = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+        for empty in (None, {}, {"name": None, "email": None}, {"name": "Ada", "email": ""}):
+            self.assertEqual(self.commit_in_a_bare_machine(empty), bot + "|" + bot)
 
     def test_only_calls_that_write_history_get_an_identity(self):
         author = lambda: {}
@@ -44,6 +51,38 @@ class IdentityTest(unittest.TestCase):
         self.assertEqual(git_identity.env(("-c", "commit.gpgsign=false", "status"), author), {})
         self.assertIn("GIT_COMMITTER_NAME", git_identity.env(("commit", "-q", "-m", "x"), author))
         self.assertIn("GIT_COMMITTER_NAME", git_identity.env(("rebase", "origin/main"), author))
+
+
+class AdmissionIdentityTest(unittest.TestCase):
+    """The commit that admits a session's output: the owner when `engine.yml` names one, else the `executor`."""
+
+    def put(self, root, text):
+        with open(os.path.join(root, "f"), "w") as fh:
+            fh.write(text + chr(10))
+
+    def admitted_by(self, author):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, trusted = os.path.join(tmp, "repo"), os.path.join(tmp, "trusted")
+            os.mkdir(repo), os.mkdir(trusted)
+            sh = lambda cwd, *a: subprocess.run(("git", "-c", "user.name=t", "-c", "user.email=t@t") + a, cwd=cwd, capture_output=True, text=True, check=True).stdout
+            sh(repo, "init", "-q")
+            self.put(repo, "a")
+            sh(repo, "add", "-A")
+            sh(repo, "commit", "-q", "-m", "base")
+            work = os.path.join(tmp, "work")
+            sh(tmp, "clone", "-q", "repo", "work")
+            executor_boundary.record(work, trusted)
+            meta = json.load(open(os.path.join(trusted, "executor-baseline.json"), encoding="utf-8"))
+            self.put(work, "b")
+            commit = executor_boundary.import_candidate(work, meta, repo, "refs/heads/task/1", "x", identity=git_identity.admission(lambda: author))
+            return sh(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", commit).strip()
+
+    def test_a_named_author_admits_as_author_and_committer(self):
+        self.assertEqual(self.admitted_by({"name": "Ada", "email": "ada@example.test"}), "Ada <ada@example.test>|Ada <ada@example.test>")
+
+    def test_no_author_admits_as_the_executor(self):
+        for empty in (None, {}, {"name": "", "email": ""}):
+            self.assertEqual(self.admitted_by(empty), "executor <executor@localhost>|executor <executor@localhost>")
 
 
 class AdmissionMessageTest(unittest.TestCase):

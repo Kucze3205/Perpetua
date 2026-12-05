@@ -20,7 +20,16 @@ Find earlier work through `.session/history/manifest.json`; search Session tasks
 outcomes and report text, then read selected sources and managed definitions.
 Review pending suggestions with their
 evidence and source snapshots; decide those you act on or reject in
-`policy/suggestion-decisions.json` (see `.session/policymaker.md`), and leave those needing more evidence pending.
+`policy/suggestion-decisions.json` (see `.session/policymaker.md`). Missing data for a decision means order its
+collection (an audit or a report change) or record the rejection with its reason;
+do not leave a suggestion pending without an ordered measurement.
+
+When something went wrong, or a threshold you wrote yourself is exceeded (for
+example "if the next task exceeds 5M tokens, I will check the cause"), act in your
+nearest session: act, order the cause to be established (for example an audit), or
+record in `policy/working-memory.md` why you do not. One occurrence is enough. If the
+data needed to judge the cause is missing, order a change to the report or an audit
+rather than setting a new threshold without a measurement.
 
 Maintain `policy/working-memory.md` when decisions or understanding change: the
 organization, expected effects, open questions, reasons and exact sources. State

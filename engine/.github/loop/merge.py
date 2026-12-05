@@ -14,8 +14,10 @@ import check_results
 import closing
 import common as c
 import executor_boundary
+import git_identity
 import iteration as it
 import managed_resources as resources
+import owner_gate
 import owner_requests as requests
 import policymaker_session
 import session_reports
@@ -65,7 +67,8 @@ def fetch_candidate(work, n):
         # settings, a tool's virtualenv links): neither inspected nor admitted. Everything else reaches the checks.
         write = policymaker_session.profile_of(role).get("write") or []
         skip = lambda rel, tracked: not tracked and not c.path_match(rel, write)
-        executor_boundary.import_candidate(work, meta, ".", ref, admission_message(role, n), skip)
+        executor_boundary.import_candidate(work, meta, ".", ref, admission_message(role, n), skip,
+                                          git_identity.admission(lambda: c.cfg()["author"]))
     except (ValueError, OSError, subprocess.SubprocessError):
         print("Session output could not be admitted safely")
         return None, []
@@ -165,8 +168,9 @@ def checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, dat
     """The rebase of `cand` and the checks of the merge; the final result when one refuses it, None when all pass."""
     cfg, baseline, work_paths = c.cfg(), res["baseline"], [f for f in res["changed"] if not resources.is_direct(f)]
     if c.git(cand, "rebase", "origin/%s" % c.default_branch(), check=False, env={"GIT_COMMITTER_DATE": date}).returncode:
+        files = c.git(cand, "diff", "--name-only", "--diff-filter=U").stdout.split()
         c.git(cand, "rebase", "--abort", check=False)
-        return dict(res, result="conflict")
+        return dict(res, result="conflict", detail=conflict_detail(files, res["session_base"], baseline))
     if resources.layered():
         try:
             resources.role_profiles(cand)
@@ -194,8 +198,9 @@ def checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, dat
         else:
             t0 = time.time()
             with Tree(baseline) as accepted:            # the accepted tree: main as committed, nothing the engine left beside it
-                res["verdict"] = it.run_gate(cand, accepted, {"candidate_sha": c.head(cand), "baseline_sha": baseline, "changed": changed,
-                                                               "task": n, "iteration": c.iteration_of(c.label_names(i)) or 0})
+                res["verdict"] = owner_gate.verdict(it.run_gate(cand, accepted, {
+                    "candidate_sha": c.head(cand), "baseline_sha": baseline, "changed": changed, "task": n,
+                    "iteration": c.iteration_of(c.label_names(i)) or 0}), cand, baseline)
             res["gate_s"] = int(time.time() - t0)
         if res["verdict"]["verdict"] == "pending-owner":
             return dict(res, result="awaiting-owner")
@@ -206,6 +211,13 @@ def checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, dat
     if resources.layered() and role == "policymaker" and not boundary:
         return dict(res, result="awaiting-iteration")
     return None
+
+
+def conflict_detail(files, session_base, baseline):
+    """The files a rebase conflicts in and the main-line commits (since the session's base) that changed them."""
+    log = c.git(".", "log", "--format=%h %s", "%s..%s" % (session_base, baseline), "--", *files).stdout.strip() if files else ""
+    return "Conflicting files: %s.\nCommits on the default branch that changed them since the session's base:\n%s" % (
+        ", ".join(files) or "unknown", log or "(none found)")
 
 
 def merge_notes(n, role):
@@ -252,7 +264,7 @@ def merge_outcome(r):
         return "partial", dict(upd, merged="false"), "The change gate gave no verdict. %s" % detail
     if res == "verification-stale":
         return "blocked", dict(upd, merged="false"), detail
-    return "partial", dict(upd, merged="false"), "Rebase on the default branch conflicts."
+    return "partial", dict(upd, merged="false"), "Rebase on the default branch conflicts.\n" + detail
 
 
 def tag_unmerged(n, k, upd):

@@ -25,6 +25,7 @@ import policy_script
 import session_inputs
 import session_reports
 import session_startup
+from session_record import cache_read_share, session_summary, tag, token_totals  # noqa: F401  (the record's builders live there)
 
 PolicyScriptError = policy_script.PolicyScriptError
 
@@ -35,10 +36,6 @@ ORDERS_MARK = "<!-- policymaker-orders -->"
 PASS_MARK = "<!-- policymaker-pass -->"
 SEEN_MARK = "<!-- policymaker-audit-seen -->"
 POLICY_ERRORS = 20       # what the engine accepts from a policy rule script: refusals per answer
-
-
-def tag(n):
-    return "%04d" % n
 
 
 def record_path(n):
@@ -594,26 +591,6 @@ def fail_iteration(n, why, rollback=False):
         close_iteration(n, "failed", why)
 
 
-def session_summary(x, streams=()):
-    f = c.report_fields(x["number"])
-    names = c.label_names(x)
-
-    def num(k):
-        return int(float(f[k])) if f.get(k, "").replace(".", "", 1).isdigit() else 0
-    return {"issue": x["number"], "role": (c.roles_of(names) or [""])[0], "model": f.get("model"), "effort": f.get("effort"),
-            "startup": session_startup.summary(x["number"]),
-            **session_reports.references(x["number"]),
-            "status": f.get("status"), "verification": f.get("verification"), "check": f.get("check"), "verdict": f.get("verdict"),
-            "improved": f.get("improved") == "true",
-            "merged": f.get("merged") == "true", "branch": f.get("branch"), "commit": f.get("commit"),
-            "tokens": {"in": num("tokens_in"), "out": num("tokens_out"), "cache_read": num("cache_read"), "cache_write": num("cache_write")},
-            "models": json.loads(f["models"]) if f.get("models", "").startswith("{") else {},
-            "turns": num("turns"), "peak_context": num("peak_context"), "attempts": num("attempts"), "agent_s": num("agent_s"), "gate_s": num("gate_s"), "total_s": num("total_s"),
-            "parked_s": num("parked_s"), "runner": f.get("runner"), "artifacts": num("artifacts"),
-            # Named only when the artifact exists: a failed upload (quota) leaves no field, not a dangling name.
-            **({"stream": s} if (s := "stream-%s-%s" % (tag(c.iteration_of(names) or 0), x["number"])) in streams else {})}
-
-
 def critical_path(sessions, tasks):
     wall = {s["issue"]: s["total_s"] for s in sessions}
     deps = {t["issue"]: [next((u["issue"] for u in tasks if u["id"] == b), None) for b in t.get("blocked_by") or []] for t in tasks}
@@ -655,15 +632,6 @@ def build_record(n, it, status, failure=None):
     work = [s for s in sessions.values() if s is not shp]
     verdicts = [s["verdict"] for s in work if s.get("verdict")]
     value = "accepted" if "accepted" in verdicts else ("rejected" if "rejected" in verdicts else ("inconclusive" if verdicts else "none"))
-    sums = {"in": 0, "out": 0, "cache_read": 0, "cache_write": 0}
-    by_model = {}
-    for s in sessions.values():
-        for k in sums:
-            sums[k] += s["tokens"][k]
-        for m, t in s["models"].items():
-            b = by_model.setdefault(m, {"in": 0, "out": 0, "cache_read": 0, "cache_write": 0})
-            for k in b:
-                b[k] += t.get(k, 0)
     started = c.parse_time(f["started"]) if f.get("started") else c.now()
 
     opened = [x["number"] for x in c.list_issues(state="all", labels=(requests.REQ, c.ITER + str(n)))]
@@ -680,7 +648,7 @@ def build_record(n, it, status, failure=None):
         "outcome": {"sessions": list(sessions.values()), "shaper": shp,
                     "verdict": {"value": value, "issuer": c.cfg()["gate"]["kind"], "evaluator_rev": evaluator_rev(),
                                 "improved": any(s["improved"] for s in work)},
-                    "tokens": dict(sums, by_model=by_model, cache_read_share=cache_read_share(sums)), "limit_hits": sum(s["attempts"] for s in sessions.values()), "wall_s": int((c.now() - started).total_seconds()),
+                    "tokens": token_totals(list(sessions.values())), "limit_hits": sum(s["attempts"] for s in sessions.values()), "wall_s": int((c.now() - started).total_seconds()),
                     "critical_path_s": critical_path(list(sessions.values()), tasks), "width": int(f.get("width", 0) or 0),
                     "owner_requests": {"opened": opened, "open_at_close": [x["number"] for x in requests.open_requests()]}},
     }
@@ -707,12 +675,6 @@ def close_iteration(n, status, failure=None):
     prune_streams(n)
     note_no_progress(n)
     start.after_close(n, it["number"])
-
-
-def cache_read_share(tokens):
-    """Which part of the context tokens came from the prompt cache; None when there were none."""
-    total = tokens["in"] + tokens["cache_read"] + tokens["cache_write"]
-    return round(tokens["cache_read"] / total, 3) if total else None
 
 
 def prune_streams(n):

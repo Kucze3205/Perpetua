@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 import fakes
 from fakes import common as c
-import agent_result
 import check_results
 import closing
 import release_assets
+import session_finalize
 import session_start
 import watchdog
 import session_reports as reports
@@ -88,7 +88,7 @@ class EpilogueTest(SessionCase):
     def test_waiting_for_a_reset_without_using_the_agent_does_not_trip_the_breaker(self):
         n = self.issue()
         session_start.resolve(n)
-        with patch.object(agent_result, "read_int", lambda path: None):
+        with patch.object(session_finalize, "read_int", lambda path: None):
             for _ in range(5):
                 f = self.park_again(n, resume_after="2020-01-01T00:00:00Z")
         self.assertEqual((f["status"], f["attempts"], f["idle_resumes"]), ("paused", "5", "0"))
@@ -187,18 +187,19 @@ class EpilogueTest(SessionCase):
         self.assertIn("protected paths", self.hub.prose(n))
         self.assertFalse(self.w.origin_has_ref("refs/heads/task/%s" % n))        # GitHub would refuse the push of a workflow file anyway
 
-    def test_a_conflict_runs_the_same_issue_again_up_to_three_times(self):
+    def test_a_conflict_ends_the_session_partial_without_running_it_again(self):
         self.w.push_main({"src/a.txt": "base\n"}, "base")
         n = self.issue()
-        rounds = []
-        for k in (1, 2, 3):
-            c.sync_main()                  # the staged baseline must be in the engine checkout
-            self.w.before_finalize = lambda k=k: self.w.push_main({"src/a.txt": "theirs %s\n" % k}, "theirs")
-            self.w.session(n, files={"src/a.txt": "mine %s\n" % k})
-            rounds.append((self.hub.issues[n]["state"], self.hub.report(n)["conflicts"], self.hub.report(n)["status"]))
-        self.assertEqual(rounds, [("open", "1", "partial"), ("open", "2", "partial"), ("closed", "3", "crashed")])
-        self.assertIn("conflict", self.hub.issues[n]["_labels"] | {"conflict"})
-        self.assertEqual([i["issue"] for w, i in self.hub.dispatched if w == "session.yml"].count(n), 2)
+        c.sync_main()
+        self.w.before_finalize = lambda: self.w.push_main({"src/a.txt": "theirs\n"}, "theirs change")
+        self.w.session(n, files={"src/a.txt": "mine\n"})
+        self.assertEqual((self.hub.report(n)["status"], self.hub.report(n)["merged"]), ("partial", "false"))
+        self.assertIn("src/a.txt", self.hub.prose(n))
+        self.assertIn("theirs change", self.hub.prose(n))
+        self.assertNotIn("conflicts", self.hub.report(n))
+        self.assertTrue(self.w.origin_has_ref("refs/tags/iter/0001/%s" % n))        # as any unmerged work: the branch stays reachable as a tag
+        self.assertNotIn("conflict", self.hub.issues[n]["_labels"])
+        self.assertEqual([i["issue"] for w, i in self.hub.dispatched if w == "session.yml"].count(n), 0)
 
     def test_unfinished_work_does_not_merge_but_leaves_its_journal(self):
         n = self.issue("orchestrator")
@@ -282,7 +283,7 @@ class EpilogueTest(SessionCase):
         self.w.push_main({"policy/params.yml": fakes.POLICY_PARAMS + "limits:\n  fix_rounds: 99\n  successor_generations: 99\n"
                           "  merge_conflict_retries: -4\n  backoff_hours: [1, 500]\n"}, "policy tunes the limits")
         c.sync_main()
-        self.assertEqual(c.limits(), {"fix_rounds": 5, "successor_generations": 5, "merge_conflict_retries": 0, "backoff_hours": [1, 72]})
+        self.assertEqual(c.limits(), {"fix_rounds": 5, "successor_generations": 5, "backoff_hours": [1, 72]})
 
     def test_a_verification_job_that_returns_nothing_costs_no_fix_round(self):
         n = self.issue(body="## Goal\nx\n## Verification\n`true`\n")

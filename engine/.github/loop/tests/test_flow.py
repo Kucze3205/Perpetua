@@ -200,6 +200,17 @@ class ShaperFailureTest(Flow):
         self.assertEqual(self.record(0)["status"], "failed")
         self.assertIsNone(self.task_issue("a"))
 
+    def test_a_shaper_whose_change_conflicts_with_main_fails_the_iteration_without_a_second_session(self):
+        self.w.push_main({"journal/0000.md": "base\n"}, "journal")
+        c.sync_main()
+        start.start_iteration()
+        s = self.session_issue("orchestrator")
+        self.w.before_finalize = lambda: self.w.push_main({"journal/0000.md": "theirs\n"}, "theirs")
+        self.w.session(s, files={"journal/0000.md": "mine\n"}, session_files={"tasks.json": tasks_json(task("a"))})
+        self.assertEqual(c.report_fields(s)["status"], "partial")
+        self.assertEqual(self.record(0)["status"], "failed")
+        self.assertEqual([i["issue"] for w, i in self.hub.dispatched if w == "session.yml"].count(s), 1)      # the start only
+
     def test_no_tasks_file_is_a_failure_too(self):
         start.start_iteration()
         self.w.session(self.session_issue("orchestrator"))

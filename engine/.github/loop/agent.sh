@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One session. Started from $RUNNER_TEMP/trusted: the engine checkout is not on the disk while it runs.
 # Input: $WORK/.session/ (put there by `loop.py stage-inputs`). Output: $WORK/.session/report.md, published by the epilogue.
-# The agent has no `gh`, no push credentials and no GitHub token; its Claude credential lives only in the claude process.
+# The agent has no `gh`, no push credentials and no GitHub token. An agent session runs on the CLI of its session provider
+# (`session_provider.py`), staged here as provider.sh; its credential lives only in that CLI's process.
 set -u
 TRUSTED="$(cd "$(dirname "$0")" && pwd)"
 OUT="${RUNNER_TEMP:-/tmp}"
@@ -34,29 +35,9 @@ if [ "$KIND" = script ]; then
   exit 0
 fi
 
-AVAILABLE_TOOLS="$(cat "$TRUSTED/tools")"
-
-# the end of a turn in -p is the end of the session: background work and Monitor die with the runner
-export CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1
-# API overload (429/529) is retried instead of ending the session; stream_filter.py ends it on a rejected limit event
-export CLAUDE_CODE_RETRY_WATCHDOG=1
-# long work in the foreground: by default Bash cuts off after 2 min
-export BASH_DEFAULT_TIMEOUT_MS=$((AGENT_TIMEOUT * 60000)) BASH_MAX_TIMEOUT_MS=$((AGENT_TIMEOUT * 60000))
 export SESSION_END=$(( $(date +%s) + AGENT_TIMEOUT * 60 ))
-TOKEN="${CLAUDE_CODE_OAUTH_TOKEN:-}"
-unset CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN GITHUB_TOKEN
-
-# the prompt goes through stdin: an argument over 128 KiB fails with E2BIG
-CLAUDE_CODE_OAUTH_TOKEN="$TOKEN" timeout "${AGENT_TIMEOUT}m" claude -p \
-  --model "$MODEL" --effort "$EFFORT" \
-  --permission-mode acceptEdits --allowedTools "$TOOLS" --disallowedTools Monitor \
-  --tools "$AVAILABLE_TOOLS" --strict-mcp-config --mcp-config "$TRUSTED/mcp.json" \
-  --disable-slash-commands \
-  --setting-sources '' --append-system-prompt-file "$TRUSTED/contract.md" \
-  --settings "$TRUSTED/settings.json" \
-  --max-turns "$MAX_TURNS" --output-format stream-json --verbose \
-  < "$TRUSTED/prompt.md" 2> "$OUT/claude-stderr.txt" \
-  | python3 "$TRUSTED/stream_filter.py" "$OUT"
-echo "${PIPESTATUS[0]}" > "$OUT/agent-exit"
+unset GH_TOKEN GITHUB_TOKEN
+bash "$TRUSTED/provider.sh" run
+echo $? > "$OUT/agent-exit"
 date +%s > "$OUT/agent-end"
 exit 0

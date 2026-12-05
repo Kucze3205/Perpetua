@@ -18,6 +18,7 @@ import release_assets
 import session_context
 import session_exports
 import session_inputs
+import session_provider
 import session_security as security
 import session_startup
 import watchdog
@@ -27,8 +28,8 @@ JOB_MAX_MIN = 355               # GitHub kills a job at 360 min; the epilogue mu
 
 
 def secret_pool():
-    """Secret names the owner wired into the `Session` step of session.yml (default branch); the token of the
-    Claude credential is not a session secret. Empty when the file or the step is not there."""
+    """Secret names the owner wired into the `Session` step of session.yml (default branch); a session provider's
+    credential is not a session secret. Empty when the file or the step is not there."""
     import yaml
     text = c.safe_read(".", ".github/workflows/session.yml")
     try:
@@ -36,7 +37,7 @@ def secret_pool():
     except (yaml.YAMLError, AttributeError):
         return []
     step = next((x for x in steps if isinstance(x, dict) and x.get("name") == "Session"), {})
-    return sorted(k for k in (step.get("env") or {}) if k != "CLAUDE_CODE_OAUTH_TOKEN")
+    return sorted(k for k in (step.get("env") or {}) if k not in session_provider.secrets())
 
 
 def model_id(alias):
@@ -109,10 +110,11 @@ def resolve(n):
         closing.close_out(n, i, "blocked", {"cause": "start:start-branch"}, why)
         watchdog.reconcile()
         raise SystemExit(why)
-    c.edit_labels(n, remove=["blocked:rate-limit", "conflict"])
+    c.edit_labels(n, remove=["blocked:rate-limit"])
     agent = options["kind"] == "agent"
+    provider = session_provider.get()
     c.set_output(**options, start=start, consented="true" if granted else "false",
-                 tool="Claude Code" if agent else "", tool_version=str(c.cfg()["cli_version"]) if agent else "",
+                 tool=provider.TOOL if agent else "", tool_version=provider.tool_version() if agent else "",
                  secrets="|%s|" % "|".join(names) if names else "")
 
 
@@ -209,8 +211,10 @@ def stage(n, work, trusted, bundle):
         fh.write(",".join(security.tool_names(p)))
     with open(os.path.join(trusted, "mcp.json"), "w", encoding="utf-8") as fh:
         json.dump({"mcpServers": {}}, fh)
-    for f in ("agent.sh", "stream_filter.py", "remaining.py", "session_artifact.py"):
+    provider = session_provider.get()
+    for f in ("agent.sh", "remaining.py", "session_artifact.py") + provider.FILES:
         shutil.copy(".github/loop/" + f, trusted)
+    shutil.copy(".github/loop/" + provider.SCRIPT, os.path.join(trusted, "provider.sh"))
     # Machine preparation is policy: `policy/prepare.sh` of the accepted tree (none: nothing to prepare).
     prepare = os.path.join(resources.ROOT, "prepare.sh")
     if os.path.isfile(prepare) and not os.path.islink(prepare):

@@ -419,7 +419,7 @@ class ConfigTest(unittest.TestCase):
     def test_the_protocol_names_the_fields_the_engine_owns(self):
         with open(os.path.join(ENGINE, ".github", "loop", "session-protocol.md"), encoding="utf-8") as fh:
             text = fh.read()
-        for field in ("attempts", "resume_after", "kicks", "conflicts", "fixes", "cause", "verdict", "merged", "branch", "artifacts"):
+        for field in ("attempts", "resume_after", "kicks", "fixes", "cause", "verdict", "merged", "branch", "artifacts"):
             self.assertIn(field, text)
             self.assertIn(field, c.OWNED)
 
@@ -445,7 +445,7 @@ class ProtectionTest(unittest.TestCase):
 # A module that outgrows MODULE_LINES is hard for a session to read whole; new behavior goes into a module of its own.
 # These two are already bigger: their size is frozen, may only shrink, and the entry is deleted once the file fits.
 MODULE_LINES = 800
-FROZEN_LINES = {"iteration.py": 857}
+FROZEN_LINES = {"iteration.py": 819}
 
 
 class ModuleSizeTest(unittest.TestCase):

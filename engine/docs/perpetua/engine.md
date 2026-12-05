@@ -42,9 +42,10 @@ review/reconfiguration by repeating setup is not implemented.
 ## Parameters of policy
 
 `policy/params.yml` holds the values the Policymaker tunes, each below a kernel hard cap (a higher value is clamped):
-`limits.fix_rounds` (cap 5), `limits.successor_generations` (5), `limits.merge_conflict_retries` (5) and
+`limits.fix_rounds` (cap 5), `limits.successor_generations` (5) and
 `limits.backoff_hours` (up to 6 steps of 72 h). It also holds the defaults of `policymaker_only_roles`,
-`audit_exports_window` (cap 20), `stream_retention_iterations` and `startup_token_warning`.
+`audit_exports_window` (cap 20), `stream_retention_iterations` and `startup_token_warning`, and the owner's
+`owner_gate.reserved_paths` ([change gate](#the-change-gate)).
 
 `cadence` in `policy/params.yml` can only be stricter than the owner's in `engine.yml`: for each bound the engine takes the
 stricter value (the longer interval, the smaller daily count), so a looser policy value has no effect.
@@ -148,6 +149,13 @@ report carrying the error, up to two times (`fixes`). A gate verdict is not retr
 
 - `owner`: the engine opens a `merge-acceptance` request and the task waits (`awaiting:owner`). Completed merges, not
   planned discards (the branch is kept and tagged `iter/NNNN/<issue>`). This is the default until the setup decides.
+  `owner_gate.reserved_paths` in `policy/params.yml` (a policy field: the owner or the Policymaker sets it; default
+  empty) narrows the wait to the paths listed there (`dir/` prefix or glob, as in the other path lists). With a
+  non-empty list, a change of work that touches none of them enters after `check` alone, as `accepted` with
+  `improved: true` and the detail "routine change outside the owner's reserved paths, not evaluated"; with an empty
+  `check` it enters with no verification at all. A change touching at least one reserved path (a move or a deletion
+  touches its old path) waits for the owner as a whole, in one request. Paths in `direct_paths` are not compared. An
+  empty, null or missing list keeps every change waiting. The list has no effect with `script`.
 - `script`: `gate.command` runs on a machine without the token (*Check the results*, or the **tokenless job** when main
   moved: `permissions: {}`, no GitHub secret, one command on a staged bundle;
   [ADR-0006](../../../docs/adr/0006-machine-boundary-instead-of-session-sandbox.md))
@@ -215,7 +223,7 @@ A plain script (`watchdog.yml`, every 30 minutes and on demand), never an agent:
 - starts the first iteration after arming, the next one when the cadence held it back or a run's start was lost (through
   the jobs of *Iteration start*, as at the end of a session);
 - guards: `AUTOPILOT`, `GOAL_REACHED`, an open `outage` issue (the only quiet state without runs);
-- probes the Claude credential: dead or revoked is an outage and a red run (the e-mail to the author of the workflow file is
+- probes the session provider's credential (Claude's in the box): dead or revoked is an outage and a red run (the e-mail to the author of the workflow file is
   the free push channel);
 - `idle_resumes` (`engine.yml`, default 3) is the progress breaker: that many consecutive resumes of one parked session
   that used the agent (`agent_s` or tokens) and made no progress (no turns, no new commit) open an outage and the session is not

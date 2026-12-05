@@ -17,6 +17,7 @@ import executor_boundary
 import git_identity
 import iteration as it
 import managed_resources as resources
+import owner_gate
 import owner_requests as requests
 import policymaker_session
 import session_reports
@@ -197,8 +198,9 @@ def checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, dat
         else:
             t0 = time.time()
             with Tree(baseline) as accepted:            # the accepted tree: main as committed, nothing the engine left beside it
-                res["verdict"] = it.run_gate(cand, accepted, {"candidate_sha": c.head(cand), "baseline_sha": baseline, "changed": changed,
-                                                               "task": n, "iteration": c.iteration_of(c.label_names(i)) or 0})
+                res["verdict"] = owner_gate.verdict(it.run_gate(cand, accepted, {
+                    "candidate_sha": c.head(cand), "baseline_sha": baseline, "changed": changed, "task": n,
+                    "iteration": c.iteration_of(c.label_names(i)) or 0}), cand, baseline)
             res["gate_s"] = int(time.time() - t0)
         if res["verdict"]["verdict"] == "pending-owner":
             return dict(res, result="awaiting-owner")

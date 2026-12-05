@@ -76,7 +76,7 @@ def finalize(n, work):
         status = "done" if exit_code == "0" else "crashed"
         prose = "Script %s.\n" % ("finished" if status == "done" else "failed (exit %s)" % exit_code) + (c.safe_read(tmp, "script-output.txt") or "")[-1500:]
     else:
-        provider = session_provider.get()
+        provider = session_provider.get(os.environ.get("PROVIDER"))
         got = provider.result(tmp, exit_code)
         cause, limited, reset, limits = got["cause"], got["limited"], got["reset"], got["limits"]
         if limited and status not in c.AGENT_STATUSES:
@@ -84,7 +84,7 @@ def finalize(n, work):
             limited, reset = provider.probe_limit()
         upd["cause"] = cause or None
         upd.update(got["usage"])
-        upd.update(model=os.environ.get("MODEL") or None, effort=os.environ.get("EFFORT") or None)
+        upd.update(provider=provider.NAME, model=os.environ.get("MODEL") or None, effort=os.environ.get("EFFORT") or None)
         if status not in c.AGENT_STATUSES:
             status = "paused" if limited else "crashed"
             prose = "Subscription limit; resume scheduled." if limited else "The agent left no terminal status (%s)." % (cause or "no cause")

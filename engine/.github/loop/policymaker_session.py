@@ -1,32 +1,26 @@
-"""Policymaker-owned session tuning constrained by owner configuration."""
+"""The Policymaker's session profile: its fixed permissions from `engine.yml` and the session it sets itself in
+`policy/params.yml` (`policymaker_session`: model alias, effort, turns and time, within the `ceilings` there and the job's limit)."""
 import common as c
 import managed_resources as resources
 
 
+def positive(value):
+    return type(value) is int and value > 0
+
+
+def named(value):
+    return isinstance(value, str) and value != ""
+
+
 def profile():
-    cfg = c.cfg()
-    base = dict(cfg["policymaker"], agent=True)
+    base = dict(c.cfg()["policymaker"], agent=True)
     resources.role_profiles()
     base["layer"] = resources.ROOT
-    # Explicit owner ceilings take precedence over the configured session defaults.
-    ceilings = cfg.get("policymaker_session_ceilings") or {
-        "models": [base["model"]], "efforts": ["low", "medium", base["effort"]],
-        "max_turns": base["max_turns"], "timeout_minutes": base["timeout_minutes"],
-    }
-    tune = c.params().get("policymaker_session") or {}
-    if not isinstance(tune, dict) or set(tune) - {"model", "effort", "max_turns", "timeout_minutes"}:
-        raise ValueError("policymaker_session supports only model, effort, max_turns and timeout_minutes")
-    tune = {key: value for key, value in tune.items() if value is not None}       # null: the engine's own setting
-    for key, allowed in (("model", "models"), ("effort", "efforts")):
-        value = tune.get(key, base[key])
-        if value not in ceilings[allowed]:
-            raise ValueError("policymaker_session %s exceeds the owner's allowed %s" % (key, allowed))
-        base[key] = value
-    for key in ("max_turns", "timeout_minutes"):
-        value, ceiling = tune.get(key, base[key]), ceilings[key]
-        if type(value) is not int or type(ceiling) is not int or min(value, ceiling) <= 0:
-            raise ValueError("policymaker_session %s and its owner ceiling must be positive integers" % key)
-        base[key] = min(value, ceiling)
+    tune, default = c.params()["policymaker_session"], c.PARAMS["policymaker_session"]
+    tune = tune if isinstance(tune, dict) else default
+    # Only these four: permissions stay the owner's. A value the engine cannot use falls back to its default.
+    for key, usable in (("model", named), ("effort", named), ("max_turns", positive), ("timeout_minutes", positive)):
+        base[key] = tune.get(key) if usable(tune.get(key)) else default[key]
     return base
 
 

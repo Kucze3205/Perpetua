@@ -18,7 +18,7 @@ def session_summary(x, streams=()):
 
     def num(k):
         return int(float(f[k])) if f.get(k, "").replace(".", "", 1).isdigit() else 0
-    return {"issue": x["number"], "role": (c.roles_of(names) or [""])[0], "model": f.get("model"), "effort": f.get("effort"),
+    return {"issue": x["number"], "role": (c.roles_of(names) or [""])[0], "provider": f.get("provider"), "model": f.get("model"), "effort": f.get("effort"),
             "startup": session_startup.summary(x["number"]),
             **session_reports.references(x["number"]),
             "status": f.get("status"), "verification": f.get("verification"), "check": f.get("check"), "verdict": f.get("verdict"),

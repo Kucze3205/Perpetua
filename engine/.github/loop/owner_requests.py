@@ -54,7 +54,7 @@ def limits_block(text):
         raise ValueError("limits must be a nonempty mapping")
     if "tools" not in block or not isinstance(block["tools"], list) or any(not isinstance(x, str) for x in block["tools"]):
         raise ValueError("limits.tools must be a list of strings")
-    # Bound the shape to plain configuration, including extensions such as owner ceilings.
+    # Bound the shape to plain configuration, including extensions beyond `tools`.
     json.dumps(block, allow_nan=False)
     return block
 

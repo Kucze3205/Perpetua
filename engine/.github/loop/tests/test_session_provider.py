@@ -95,7 +95,7 @@ class SeamTest(unittest.TestCase):
     def test_the_engine_that_starts_watches_and_ends_a_session_names_no_claude(self):
         for name in ("loop.py", "session_start.py", "session_finalize.py", "watchdog.py", "common.py"):
             code = code_of(read(os.path.join(LOOP_DIR, name)), "#")
-            code = re.sub(r'"claude-[a-z0-9-]+"', "", code)          # model ids in the engine's defaults (#459)
+            code = re.sub(r'"claude-[a-z0-9-]+"|"provider": "claude"', "", code)      # the default model aliases (#459)
             self.assertIsNone(CLAUDE.search(code), name)
 
     def test_the_session_workflow_runs_the_agent_cli_only_through_the_provider(self):

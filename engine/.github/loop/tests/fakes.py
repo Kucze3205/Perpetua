@@ -486,7 +486,7 @@ class World:
             "type": "result", "is_error": False, "num_turns": 7, "usage": {"input_tokens": 1, "output_tokens": 2},
             "modelUsage": {"m1": {"inputTokens": 100, "outputTokens": 50, "cacheReadInputTokens": 10, "cacheCreationInputTokens": 5}}}))
         os.environ["RUNNER_TEMP"] = rt
-        os.environ["MODEL"], os.environ["EFFORT"] = "m1", "high"
+        os.environ["PROVIDER"], os.environ["MODEL"], os.environ["EFFORT"] = "claude", "m1", "high"
         self.hub.finish_runs()
         common.LAUNCHED.clear()            # every epilogue is a fresh process
         if self.before_finalize:
@@ -661,8 +661,8 @@ audit:
 
 POLICY_PARAMS = """shaper: orchestrator
 models:
-  default: claude-sonnet-5-5
-  opus: claude-opus-5-5
+  default: {provider: claude, model: claude-sonnet-5-5}
+  opus: {provider: claude, model: claude-opus-5-5}
 efforts: [low, medium, high]
 """
 

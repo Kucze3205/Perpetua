@@ -6,7 +6,7 @@ import unittest
 
 import fakes
 from fakes import common as c, iteration as it
-import agent_result
+import claude_provider
 import merge
 
 REPORT = c.MARK + "\n```yaml\nstatus: done\ncommit: 9f3c1ab\n```\nProse.\n\n## What next\n- nothing\n"
@@ -139,7 +139,7 @@ class CauseTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
             fh.write(payload if isinstance(payload, str) else json.dumps(payload))
         try:
-            return agent_result.machine_cause(fh.name, exit_code)
+            return claude_provider.machine_cause(fh.name, exit_code)
         finally:
             os.unlink(fh.name)
 
@@ -156,17 +156,17 @@ class CauseTest(unittest.TestCase):
 
     def test_reset_from_the_cli_text(self):
         ref = c.parse_time("2026-09-26T06:24:22Z")
-        self.assertEqual(agent_result.text_reset("hit your session limit · resets 7:20am (UTC)", ref), c.parse_time("2026-09-26T07:20:00Z"))
-        self.assertEqual(agent_result.text_reset("resets 5am (UTC)", ref), c.parse_time("2026-09-27T05:00:00Z"))
-        self.assertEqual(agent_result.text_reset("resets 3pm (Europe/Warsaw)", ref), c.parse_time("2026-09-26T13:00:00Z"))
-        self.assertEqual(agent_result.text_reset("resets Oct 2, 5am (UTC)", ref), c.parse_time("2026-10-02T05:00:00Z"))
-        self.assertIsNone(agent_result.text_reset("no date", ref))
+        self.assertEqual(claude_provider.text_reset("hit your session limit · resets 7:20am (UTC)", ref), c.parse_time("2026-09-26T07:20:00Z"))
+        self.assertEqual(claude_provider.text_reset("resets 5am (UTC)", ref), c.parse_time("2026-09-27T05:00:00Z"))
+        self.assertEqual(claude_provider.text_reset("resets 3pm (Europe/Warsaw)", ref), c.parse_time("2026-09-26T13:00:00Z"))
+        self.assertEqual(claude_provider.text_reset("resets Oct 2, 5am (UTC)", ref), c.parse_time("2026-10-02T05:00:00Z"))
+        self.assertIsNone(claude_provider.text_reset("no date", ref))
 
     def test_plain_failure(self):
         self.assertEqual(self.cause({"is_error": False, "result": "ok"}, exit_code="124"), ("exit=124", False, None))
 
     def test_no_file(self):
-        cause, limited, _ = agent_result.machine_cause("/no/such.json", "1")
+        cause, limited, _ = claude_provider.machine_cause("/no/such.json", "1")
         self.assertIn("no-execution-file", cause)
         self.assertFalse(limited)
 
@@ -177,14 +177,14 @@ class CauseTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
             json.dump(got, fh)
         try:
-            u = agent_result.usage_fields(fh.name)
+            u = claude_provider.usage_fields(fh.name)
         finally:
             os.unlink(fh.name)
         self.assertEqual((u["tokens_in"], u["tokens_out"], u["cache_read"], u["cache_write"], u["turns"]), (11, 6, 3, 2, 4))
         self.assertEqual(json.loads(u["models"])["a"]["in"], 10)
 
     def test_usage_without_a_file(self):
-        self.assertIsNone(agent_result.usage_fields("/no/such.json")["turns"])
+        self.assertIsNone(claude_provider.usage_fields("/no/such.json")["turns"])
 
 
 class RunIssueTest(unittest.TestCase):

@@ -1,0 +1,72 @@
+"""The session provider: the one place the engine meets an agent CLI (ADR-0008). Claude is the only provider in the box;
+the engine outside it starts, watches and ends a session without knowing which CLI ran it."""
+import json
+import os
+import re
+import tempfile
+import unittest
+from datetime import datetime, timezone
+
+import yaml
+
+import fakes
+from fakes import ENGINE, LOOP_DIR
+import claude_provider
+import session_provider
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+class ProviderTest(unittest.TestCase):
+    def test_claude_is_the_only_provider_in_the_box_and_the_default(self):
+        self.assertEqual(list(session_provider.PROVIDERS), ["claude"])
+        self.assertIs(session_provider.get(), claude_provider)
+
+    def test_a_session_the_limit_ended_reads_as_the_common_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "claude-execution-output.json"), "w", encoding="utf-8") as fh:
+                json.dump({"type": "result", "is_error": True, "terminal_reason": "rate_limit", "result": "hit your session limit",
+                           "resetsAt": 1790000000, "num_turns": 3, "usage": {"input_tokens": 5, "output_tokens": 6}}, fh)
+            got = session_provider.get().result(tmp, "1")
+        self.assertEqual(set(got), {"cause", "limited", "reset", "usage"})
+        self.assertEqual(got["cause"], "terminal_reason=rate_limit exit=1")
+        self.assertTrue(got["limited"])
+        self.assertEqual(got["reset"], datetime(2026, 9, 21, 14, 13, 20, tzinfo=timezone.utc))
+        self.assertEqual((got["usage"]["turns"], got["usage"]["tokens_in"], got["usage"]["tokens_out"]), (3, 5, 6))
+
+    def test_a_session_that_left_no_result_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = session_provider.get().result(tmp, "137")
+        self.assertEqual((got["cause"], got["limited"], got["reset"], got["usage"]["turns"]), ("no-execution-file exit=137", False, None, None))
+
+
+CLAUDE = re.compile(r"claude|anthropic", re.I)
+
+
+def code_of(text, comment):
+    """The lines of a file that run, without its comments, the provider's credential name (GitHub hands a secret over only
+    by its literal name) and the names of the files its CLI leaves (data, read by the provider)."""
+    lines = [l.split(comment, 1)[0] if not l.strip().startswith(comment) else "" for l in text.splitlines()]
+    return re.sub(r"CLAUDE_CODE_OAUTH_TOKEN", "", "\n".join(lines))
+
+
+class SeamTest(unittest.TestCase):
+    def test_the_engine_that_starts_watches_and_ends_a_session_names_no_claude(self):
+        for name in ("loop.py", "session_start.py", "session_finalize.py", "watchdog.py", "common.py"):
+            code = code_of(read(os.path.join(LOOP_DIR, name)), "#")
+            code = re.sub(r'"claude-[a-z0-9-]+"', "", code)          # model ids in the engine's defaults (#459)
+            self.assertIsNone(CLAUDE.search(code), name)
+
+    def test_the_session_workflow_runs_the_agent_cli_only_through_the_provider(self):
+        self.assertIsNone(CLAUDE.search(code_of(read(os.path.join(LOOP_DIR, "agent.sh")), "#")))
+        for name in ("session.yml", "watchdog.yml"):
+            doc = yaml.safe_load(read(os.path.join(ENGINE, ".github", "workflows", name)))
+            runs = "\n".join(s.get("run", "") for j in doc["jobs"].values() for s in j.get("steps", []))
+            self.assertIsNone(CLAUDE.search(code_of(runs, "# ")), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

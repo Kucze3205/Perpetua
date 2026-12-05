@@ -8,7 +8,6 @@ import tarfile
 import tempfile
 import time
 
-import agent_result
 import artifact_pin
 import check_results
 import closing
@@ -21,10 +20,19 @@ import policy_inputs
 import policymaker_session
 import release_assets
 import session_artifact
+import session_provider
 import session_reports
 import session_startup
 import session_summary
 import watchdog
+
+
+def read_int(path):
+    try:
+        with open(path) as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
 
 
 def fix_round(n, f, upd, why):
@@ -60,7 +68,6 @@ def finalize(n, work):
     if missing and re.fullmatch(r"[A-Z][A-Z0-9_]*", missing) and missing in requests.secrets_of_consent(labels):
         closing.block_secret_missing(n, i, missing, work)
         return
-    exec_path = os.path.join(tmp, "claude-execution-output.json")
     limited, reset, prose = False, None, ""
     upd = {"branch": "task/%s" % n, "iteration": k, "runner": os.environ.get("RUNNER_OS") or None, "stage_failures": None}
     if script:
@@ -68,20 +75,22 @@ def finalize(n, work):
         status = "done" if exit_code == "0" else "crashed"
         prose = "Script %s.\n" % ("finished" if status == "done" else "failed (exit %s)" % exit_code) + (c.safe_read(tmp, "script-output.txt") or "")[-1500:]
     else:
-        cause, limited, reset = agent_result.machine_cause(exec_path, exit_code)
+        provider = session_provider.get()
+        got = provider.result(tmp, exit_code)
+        cause, limited, reset = got["cause"], got["limited"], got["reset"]
         if limited and status not in c.AGENT_STATUSES:
             # the status files are the session's data: only the engine's own probe parks the loop, and it sets the clock
-            limited, reset = c.probe_limit()
+            limited, reset = provider.probe_limit()
         upd["cause"] = cause or None
-        upd.update(agent_result.usage_fields(exec_path))
+        upd.update(got["usage"])
         upd.update(model=os.environ.get("MODEL") or None, effort=os.environ.get("EFFORT") or None)
         if status not in c.AGENT_STATUSES:
             status = "paused" if limited else "crashed"
             prose = "Subscription limit; resume scheduled." if limited else "The agent left no terminal status (%s)." % (cause or "no cause")
-    a0, a1 = agent_result.read_int(os.path.join(tmp, "agent-start")), agent_result.read_int(os.path.join(tmp, "agent-end"))
+    a0, a1 = read_int(os.path.join(tmp, "agent-start")), read_int(os.path.join(tmp, "agent-end"))
     if a0 and a1:
         upd["agent_s"] = a1 - a0
-    t0 = agent_result.read_int(os.path.join(tmp, "session-start"))
+    t0 = read_int(os.path.join(tmp, "session-start"))
     if t0:
         upd["total_s"] = int(time.time()) - t0
         if f.get("paused_at"):

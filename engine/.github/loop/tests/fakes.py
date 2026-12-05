@@ -26,6 +26,7 @@ sys.path.insert(0, LOOP_DIR)
 import artifact_pin  # noqa: E402
 import candidate_checks  # noqa: E402
 import check_results  # noqa: E402
+import claude_provider  # noqa: E402
 import common  # noqa: E402
 import iteration  # noqa: E402
 import iteration_start  # noqa: E402
@@ -37,8 +38,9 @@ import session_start  # noqa: E402
 
 PATCHED = ["variable", "issue", "list_issues", "create_issue", "edit_labels", "close_issue", "ensure_label", "comments",
            "post_comment", "patch_comment", "blockers", "blocking", "add_blocker", "workflow_run", "run_list",
-           "list_artifacts", "delete_artifact", "cancel_run", "recent_closed", "gh", "pr_for_branch", "open_pr", "run_tokenless", "probe_limit",
+           "list_artifacts", "delete_artifact", "cancel_run", "recent_closed", "gh", "pr_for_branch", "open_pr", "run_tokenless",
            "edit_issue_body", "pin_issue"]
+PROVIDER_PATCHED = ["probe_limit"]       # the session provider's own check of a limit, on the network
 GH_HANDLED = {("run", "download"), ("release", "create"), ("release", "upload"), ("release", "download")}
 
 
@@ -289,13 +291,18 @@ class FakeHub:
     # -- helpers for tests
     def install(self):
         self.saved = {k: getattr(common, k) for k in PATCHED}
+        self.saved_provider = {k: getattr(claude_provider, k) for k in PROVIDER_PATCHED}
         for k in PATCHED:
             setattr(common, k, getattr(self, k))
+        for k in PROVIDER_PATCHED:
+            setattr(claude_provider, k, getattr(self, k))
         common.REPO = "o/r"
 
     def uninstall(self):
         for k, v in self.saved.items():
             setattr(common, k, v)
+        for k, v in self.saved_provider.items():
+            setattr(claude_provider, k, v)
 
     def answer(self, n, yes):
         """The owner closes an issue: completed = yes, not planned = no."""
@@ -510,7 +517,7 @@ class World:
         saved = os.environ.get("RUNNER_TEMP")
         os.environ["RUNNER_TEMP"] = rt
         try:
-            with self.iteration_start(rt), mock.patch.object(common, "probe", return_value=200):      # a live credential
+            with self.iteration_start(rt), mock.patch.object(claude_provider, "probe", return_value=200):      # a live credential
                 return loop.watch()
         finally:
             os.environ.pop("RUNNER_TEMP")

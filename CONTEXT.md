@@ -65,6 +65,13 @@ One agent run in one job, working one issue under one role. An iteration is
 made of sessions.
 _Avoid_: run
 
+**Session provider**:
+The agent CLI a Session runs on from its start to its end, with its credential.
+The engine reaches a CLI only through it and gets back the same result from every
+provider: status, usage limit and its reset time, tokens, timeline. Claude ships
+with the engine; only the owner adds another.
+_Avoid_: backend, router, adapter
+
 **Startup package**:
 The engine instructions and declared documents a model Session reads before its
 work. Its size is estimated separately from later reads and active context.

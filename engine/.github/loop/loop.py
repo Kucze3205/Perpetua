@@ -30,9 +30,10 @@ import watchdog
 def watch():
     if not c.guard_ok() or c.outage_open():
         return 0
-    code = session_provider.get().probe()
+    provider = session_provider.get()
+    code = provider.probe()
     if code in (401, 403):
-        title, why, todo = session_provider.get().dead_credential(code)
+        title, why, todo = provider.dead_credential(code)
         c.open_outage(title, why, todo)
         c.say("outage: " + title)
         return 1        # a red run from cron = an e-mail to the author of the workflow file

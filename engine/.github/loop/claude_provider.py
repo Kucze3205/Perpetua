@@ -78,7 +78,7 @@ def result(tmp, exit_code):
 
 
 def machine_result(path):
-    """The `result` event of a Claude session as a dict ({} when there is none)."""
+    """(raw text, the `result` event of a Claude session as a dict: {} when it does not parse); None without the file."""
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8", errors="replace") as fh:

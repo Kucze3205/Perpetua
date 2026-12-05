@@ -194,7 +194,7 @@ format; the Session timeline uses the event shape of `claude --output-format str
 
 ## Model transports
 
-The engine runs one `claude -p` process per session, and the CLI keeps its prompt cache working. A loop that changes
+The Claude session provider runs one `claude -p` process per session, and the CLI keeps its prompt cache working. A loop that changes
 this, for example to one stateless process per turn, must keep each request an extension of the previous one, because
 the cache matches from the start of the request up to a block boundary:
 

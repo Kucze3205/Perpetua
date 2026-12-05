@@ -4,7 +4,8 @@ a provider (engine zone: its code here, its credential as a repository secret); 
 
 A provider is a module with:
 - `NAME`, `TOOL` (the CLI the owner sees in the step names) and `tool_version()`;
-- `CREDENTIAL` and `SECRETS`: the secret its session step gets, and every name the engine keeps from its subprocesses;
+- `SECRETS`: every name of its credential, kept from the engine's subprocesses (the workflows wire the secret itself:
+  GitHub hands one over only by its literal name);
 - `probe()`: its credential, as an HTTP status (200 alive, 401 dead, 403 revoked, 0 unknown), and `dead_credential(code)`:
   the outage a dead one opens;
 - `SCRIPT` and `FILES`: its shell half and what that needs, staged on the session's machine. `SCRIPT install VERSION`

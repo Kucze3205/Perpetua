@@ -9,7 +9,7 @@ TRUSTED="$(cd "$(dirname "$0")" && pwd)"
 OUT="${RUNNER_TEMP:-/tmp}"
 
 case "${1:-}" in
-  install) exec npm install -g "@anthropic-ai/claude-code@$2" ;;
+  install) exec npm install -g "@anthropic-ai/claude-code@${2:?usage: provider.sh install VERSION}" ;;
   version) exec claude --version ;;
   run) ;;
   *) echo "usage: provider.sh install VERSION | version | run" >&2; exit 2 ;;

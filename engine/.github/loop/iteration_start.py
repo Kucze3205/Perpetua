@@ -23,6 +23,7 @@ import common as c
 import iteration as it
 import merge
 import owner_requests as requests
+import policy_hold
 import session_reports
 import session_startup
 
@@ -148,6 +149,8 @@ def start_iteration():
     if it.failed_streak() >= 3:
         c.open_outage("three iterations in a row failed", "The last three iterations ended `failed` (infrastructure or an invalid task graph).",
                       "Read the iteration records in `iterations/`, fix the cause, close this issue.")
+        return None
+    if not policy_hold.start_ok():
         return None
     n = it.next_number()
     label = c.ITER + str(n)

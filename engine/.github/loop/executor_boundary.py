@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def environment():
@@ -63,11 +64,17 @@ def record(work, trusted):
         "paths": [n.decode("utf-8") for n in names if n], "work": os.path.abspath(work)}), encoding="utf-8")
 
 
-def import_candidate(work, metadata, trusted, ref, message, skip=lambda rel, tracked: False, identity=None):
-    """Write objects/index in the engine repo, without consulting worker .git: one commit on the baseline from the file
-    bytes the session left, whether or not it committed; `message` comes from trusted data, never from the session. Environment debris never reaches any check: `skip(rel, tracked)`
+def now():
+    return int(time.time())
+
+
+def import_candidate(work, metadata, trusted, ref, message, skip=lambda rel, tracked: False, identity=None, parent=None):
+    """Write objects/index in the engine repo, without consulting worker .git: one commit on `parent` (default: the
+    baseline) from the file bytes the session left, whether or not it committed; `message` comes from trusted data, never from the session. Environment debris never reaches any check: `skip(rel, tracked)`
     by path, before the file is inspected or read. `identity` is the git author/committer environment to commit as;
-    nothing else from the caller's environment enters (default: the `executor`)."""
+    nothing else from the caller's environment enters (default: the `executor`). The commit has the real date, and the
+    output is judged by its tree, not by the commit: a tree equal to the parent's is no commit (the parent), and a tree an
+    earlier admission on the same parent holds (`ref`, or the baseline) is that commit, with the date it was first admitted at."""
     if os.path.abspath(work) != metadata["work"]:
         raise ValueError("executor output does not match its staged origin")
     tracked = set(metadata["paths"])
@@ -93,11 +100,27 @@ def import_candidate(work, metadata, trusted, ref, message, skip=lambda rel, tra
         if changes:
             git(trusted, "update-index", "--add", "-z", "--index-info", data="".join(changes).encode("utf-8"), env=env)
         tree = git(trusted, "write-tree", env=env).decode().strip()
-        commit = git(trusted, "commit-tree", tree, "-p", metadata["baseline"], data=message.encode("utf-8") + b"\n",
-                     # fixed dates: the same output is the same commit, so "the head did not move" is observable
-                     env={**(identity or {}), "GIT_AUTHOR_DATE": "@0 +0000", "GIT_COMMITTER_DATE": "@0 +0000"}).decode().strip()
+    parent = parent or metadata["baseline"]
+    commit = admitted(trusted, tree, parent, (ref, metadata["baseline"]))
+    if not commit:
+        date = "@%d +0000" % now()
+        commit = git(trusted, "commit-tree", tree, "-p", parent, data=message.encode("utf-8") + b"\n",
+                     env={**(identity or {}), "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}).decode().strip()
     git(trusted, "update-ref", ref, commit)
     return commit
+
+
+def admitted(trusted, tree, parent, earlier):
+    """The commit that already is `tree` on `parent`: the parent itself when the output changes nothing, else the first of
+    `earlier` (refs or commits; a missing one is skipped) that is one commit on `parent` with that tree; None otherwise."""
+    for rev in (parent, *earlier):
+        try:
+            line = git(trusted, "log", "-1", "--format=%H %T %P", rev + "^{commit}", "--").decode().split()
+        except subprocess.CalledProcessError:
+            continue
+        if line[1] == tree and (rev == parent or line[2:] == [parent]):
+            return line[0]
+    return None
 
 
 

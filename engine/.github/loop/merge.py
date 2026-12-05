@@ -49,7 +49,8 @@ def admission_message(role, n):
 
 
 def fetch_candidate(work, n):
-    """The files the session left, as one commit on its staged baseline in `refs/heads/task/N` of the trusted checkout:
+    """The files the session left, as one commit on its staged baseline (on a resume, on the parent of the session's own
+    admission: `admission_parent`) in `refs/heads/task/N` of the trusted checkout:
     objects only, nothing of the agent's repository (its commits, config, hooks) is ever read or executed. Returns
     (short sha, protected paths the change touches). The branch goes to origin only when it touches none: GitHub refuses
     a token's push of workflow files, and such a change is refused at merge anyway."""
@@ -71,9 +72,8 @@ def fetch_candidate(work, n):
         # settings, a tool's virtualenv links): neither inspected nor admitted. Everything else reaches the checks.
         write = policymaker_session.profile_of(role).get("write") or []
         skip = lambda rel, tracked: not tracked and not c.path_match(rel, write)
-        message = admission_message(role, n)
-        executor_boundary.import_candidate(work, meta, ".", ref, message, skip, git_identity.admission(lambda: c.cfg()["author"]),
-                                          admission_parent(meta["baseline"], message, d))
+        executor_boundary.import_candidate(work, meta, ".", ref, admission_message(role, n), skip,
+                                          git_identity.admission(lambda: c.cfg()["author"]), admission_parent(meta["baseline"], role, n, d))
     except (ValueError, OSError, subprocess.SubprocessError):
         print("Session output could not be admitted safely")
         return None, []
@@ -86,13 +86,15 @@ def fetch_candidate(work, n):
     return c.git(".", "rev-parse", "--short", "task/%s" % n).stdout.strip(), touched
 
 
-def admission_parent(baseline, message, d):
+def admission_parent(baseline, role, n, default_branch):
     """What the session's output is one commit on: a resume (or a fix round) starts from the session's own admission on
-    `task/N`, which its output replaces on that admission's parent, so a session stays one commit however often it
-    resumes. Any other baseline (main, another session's work, an admission already on main) is the parent itself."""
-    parents, _, body = c.git(".", "log", "-1", "--format=%P%n%B", baseline, check=False).stdout.partition("\n")
-    on_main = c.git(".", "merge-base", "--is-ancestor", baseline, "origin/%s" % d, check=False).returncode == 0
-    return parents.strip() if body.strip() == message and len(parents.split()) == 1 and not on_main else None
+    `task/N` (its message names this role and issue, whatever the title is now), which its output replaces on that
+    admission's parent, so a session stays one commit however often it resumes. Any other baseline (main, another
+    session's work, an admission already on main) is the parent itself (None)."""
+    parents, _, subject = c.git(".", "log", "-1", "--format=%P%n%s", baseline, check=False).stdout.partition("\n")
+    on_main = c.git(".", "merge-base", "--is-ancestor", baseline, "origin/%s" % default_branch, check=False).returncode == 0
+    own = subject.startswith("%s #%s: " % (role, n)) and len(parents.split()) == 1
+    return parents.strip() if own and not on_main else None
 
 
 def verification_commands(body):

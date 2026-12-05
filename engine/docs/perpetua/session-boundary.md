@@ -27,7 +27,7 @@ local to `<layer>/roles/` and staged with their complete references; global skil
 
 The engine records the staged baseline (`executor_boundary.record`) and never runs the
 session's Git. The epilogue reads the regular files the working tree holds at the end,
-committed or not, and builds one commit on the baseline from those bytes
+committed or not, and builds one commit on the baseline (on a resume, see below) from those bytes
 (`executor_boundary.import_candidate`). The commit has the real date of the admission; the
 output is judged by its tree: a tree equal to the baseline's is no commit (nothing reaches
 the default branch), and a tree an earlier admission on the same parent already holds keeps

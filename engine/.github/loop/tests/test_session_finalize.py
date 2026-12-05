@@ -153,12 +153,26 @@ class EpilogueTest(SessionCase):
         self.assertEqual(self.resume(n, 1764599999, report=False, exit_code="1", result=self.limit_result())["status"], "crashed")
         self.assertEqual(len(self.outages()), 1)
 
+    def test_the_breaker_judges_the_tree_when_the_branch_was_never_published(self):
+        """Output on protected paths never reaches origin: each resume starts from main again, on a fresh runner, and its
+        admission is a new commit with a new date, though the files are the same."""
+        n = self.issue()
+        session_start.resolve(n)
+        same = {".github/loop/loop.py": "x"}
+        for k in range(4):
+            fakes.sh(self.w.loop, "git", "update-ref", "-d", "refs/heads/task/%s" % n)
+            with patch.object(executor_boundary, "now", return_value=1764590000 + 1000 * k):
+                self.w.session(n, files=same, report=False, exit_code="1", result=self.limit_result())
+        self.assertEqual(self.hub.report(n)["status"], "crashed")
+        self.assertEqual(len(self.outages()), 1)
+
     def test_a_session_is_one_commit_on_main_however_often_it_resumes(self):
         n = self.issue()
         session_start.resolve(n)
         self.w.session(n, files={"src/a.txt": "A"}, report=False, exit_code="1", result=self.limit_result())
         self.resume(n, 1764590000, files={"src/b.txt": "B"}, report=False, exit_code="1", result=self.limit_result())
         self.assertEqual(self.origin("rev-list", "--count", "main..task/%s" % n), "1")
+        self.hub.issues[n]["title"] = "T, renamed while parked"
         self.assertEqual(self.resume(n, 1764599999, files={"src/c.txt": "C"})["merged"], "true")
         admitted = [s for s in self.origin("log", "--format=%s", "main").splitlines() if s.startswith("worker #%s:" % n)]
         self.assertEqual(len(admitted), 1)

@@ -63,6 +63,19 @@ class ContextTest(sessions.SessionCase):
         self.assertEqual(staged["history"]["records"], 180)
         self.assertIn("old refusal", read(os.path.join(work, ".session/history/records/0000.json")))
 
+    def test_the_policymaker_sees_which_iteration_merged_routine_work_unevaluated(self):
+        """#457: the annotation reaches the iteration line the Policymaker reads in its session, not only the record on disk."""
+        import owner_gate
+        files = {}
+        for n, note in ((0, None), (1, owner_gate.ROUTINE)):
+            files["iterations/%04d.json" % n] = json.dumps({
+                "iteration": n, "status": "closed", "tasks": [], "policy": {},
+                "outcome": {"verdict": {"value": "accepted", "improved": True}, "sessions": [{"issue": n + 5, "annotation": note, "improved": True}]}})
+        c.commit_main(files, "a routine merge and a judged one")
+        _, work, _ = self.stage(state={"iteration": 2, "iterations": it.index_lines()})
+        staged = json.loads(read(os.path.join(work, ".session/loop-state.json")))
+        self.assertEqual([(x["n"], x["annotation"], x["improved"]) for x in staged["iterations"]], [(1, owner_gate.ROUTINE, True)])
+
     def test_shaper_can_find_old_frozen_reports(self):
         public = self.issue()
         session_start.resolve(public)

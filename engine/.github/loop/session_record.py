@@ -2,6 +2,7 @@
 import json
 
 import common as c
+import owner_gate
 import session_reports
 import session_startup
 
@@ -20,7 +21,7 @@ def session_summary(x, streams=()):
             "startup": session_startup.summary(x["number"]),
             **session_reports.references(x["number"]),
             "status": f.get("status"), "verification": f.get("verification"), "check": f.get("check"), "verdict": f.get("verdict"),
-            "improved": f.get("improved") == "true",
+            "improved": f.get("improved") == "true", "annotation": owner_gate.ROUTINE if f.get("detail") == owner_gate.ROUTINE else None,
             "merged": f.get("merged") == "true", "branch": f.get("branch"), "commit": f.get("commit"),
             "tokens": {"in": num("tokens_in"), "out": num("tokens_out"), "cache_read": num("cache_read"), "cache_write": num("cache_write")},
             "models": json.loads(f["models"]) if f.get("models", "").startswith("{") else {},
@@ -28,6 +29,16 @@ def session_summary(x, streams=()):
             "parked_s": num("parked_s"), "runner": f.get("runner"), "artifacts": num("artifacts"),
             # Named only when the artifact exists: a failed upload (quota) leaves no field, not a dangling name.
             **({"stream": s} if (s := "stream-%s-%s" % (tag(c.iteration_of(names) or 0), x["number"])) in streams else {})}
+
+
+def index_line(r):
+    """One iteration of the index the Policymaker reads: the record's headline, and the annotation of a routine merge."""
+    o = r.get("outcome", {})
+    return {"n": r["iteration"], "status": r["status"],
+            "verdict": (o.get("verdict") or {}).get("value"), "improved": (o.get("verdict") or {}).get("improved", False),
+            "annotation": next((s["annotation"] for s in o.get("sessions", []) if s.get("annotation")), None),
+            "tasks": len(r.get("tasks", [])), "wall_s": o.get("wall_s"), "tokens": o.get("tokens"),
+            "orders_refused": (r.get("policy") or {}).get("orders_refused")}
 
 
 def cache_read_share(tokens):

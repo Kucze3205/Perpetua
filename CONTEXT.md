@@ -215,7 +215,7 @@ _Avoid_: monitoring, telemetry
 The verdict "not worse than what is accepted" that a piece of work must get
 before it enters the main line. Issued by the evaluator or the owner, as the
 setup map decides. Under the owner's gate, work that touches none of the paths
-the owner reserves for themselves passes on the check alone.
+the policy reserves for the owner passes on the check alone.
 _Avoid_: review, merge check
 
 **Setup baseline**:

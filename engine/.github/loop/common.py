@@ -34,7 +34,7 @@ OWNED = ("attempts", "idle_resumes", "head", "resume_after", "kicks", "kicked", 
          "merged", "detail", "model", "effort", "turns", "peak_context", "tokens_in", "tokens_out", "cache_read", "cache_write",
          "models", "agent_s", "gate_s", "total_s", "parked_s", "paused_at", "runner", "branch", "iteration", "artifacts",
          "verifier_issue", "verified_commit", "verifier_passed", "owner_accepted", "owner_accepted_commit", "pass", "ordered",
-         "stage_failures")
+         "stage_failures", "limit_snapshots")
 SECRETS = ("GH_TOKEN", "GITHUB_TOKEN")          # with every session provider's (`session_provider.secrets`)
 
 DEFAULT_TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Skill", "Bash(git:*)", "Bash(python3:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(mkdir:*)"]

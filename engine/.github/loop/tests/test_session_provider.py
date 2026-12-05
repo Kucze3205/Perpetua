@@ -31,7 +31,7 @@ class ProviderTest(unittest.TestCase):
                 json.dump({"type": "result", "is_error": True, "terminal_reason": "rate_limit", "result": "hit your session limit",
                            "resetsAt": 1790000000, "num_turns": 3, "usage": {"input_tokens": 5, "output_tokens": 6}}, fh)
             got = session_provider.get().result(tmp, "1")
-        self.assertEqual(set(got), {"cause", "limited", "reset", "usage"})
+        self.assertEqual(set(got), {"cause", "limited", "reset", "usage", "limits"})
         self.assertEqual(got["cause"], "terminal_reason=rate_limit exit=1")
         self.assertTrue(got["limited"])
         self.assertEqual(got["reset"], datetime(2026, 9, 21, 14, 13, 20, tzinfo=timezone.utc))
@@ -41,6 +41,44 @@ class ProviderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             got = session_provider.get().result(tmp, "137")
         self.assertEqual((got["cause"], got["limited"], got["reset"], got["usage"]["turns"]), ("no-execution-file exit=137", False, None, None))
+
+
+
+def windows(five, seven=None, status="allowed"):
+    w = {"five_hour": {"utilization": five, "resetsAt": 1794835200}}
+    if seven is not None:
+        w["seven_day"] = {"utilization": seven, "resetsAt": 1794942000}
+    return {"type": "rate_limit_event", "rate_limit_info": {"status": status, "unifiedWindows": w}}
+
+
+class LimitSnapshotTest(unittest.TestCase):
+    """#453: how much of the 5-hour and 7-day limit the pass had used, from the last limit event of its stream."""
+    def limits(self, events):
+        with tempfile.TemporaryDirectory() as tmp:
+            if events is not None:
+                with open(os.path.join(tmp, "stream.ndjson"), "w", encoding="utf-8") as fh:
+                    fh.write("".join((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in events))
+            return session_provider.get().result(tmp, "0")["limits"]
+
+    def test_the_last_event_with_windows_gives_the_percentages_and_resets(self):
+        got = self.limits([windows(0.1, 0.4), {"type": "assistant"}, windows(0.16, 0.52), {"type": "result"}])
+        self.assertEqual(got, {"five_hour": {"used_pct": 16, "resets_at": "2026-11-16T13:20:00Z"},
+                               "seven_day": {"used_pct": 52, "resets_at": "2026-11-17T19:00:00Z"}})
+
+    def test_a_rejection_without_windows_keeps_the_reading_before_it(self):
+        rejected = {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1794835200}}
+        self.assertEqual(self.limits([windows(0.99, 0.88), rejected])["five_hour"]["used_pct"], 99)
+
+    def test_a_window_the_event_does_not_report_is_not_measured(self):
+        self.assertEqual(self.limits([windows(0.2)])["seven_day"], None)
+
+    def test_no_event_with_windows_is_no_measurement(self):
+        self.assertIsNone(self.limits([{"type": "assistant"}, {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}}]))
+        self.assertIsNone(self.limits([]))
+        self.assertIsNone(self.limits(None))                       # the session died before its stream
+
+    def test_garbage_in_the_stream_is_no_measurement(self):
+        self.assertIsNone(self.limits(["{broken", {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": "x"}}}}]))
 
 
 CLAUDE = re.compile(r"claude|anthropic", re.I)

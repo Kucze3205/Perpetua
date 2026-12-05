@@ -186,7 +186,9 @@ A provider gives the engine:
   contract the engine staged, on the provider's own CLI; it exits with the CLI's code. It shows the Session timeline in
   the job log as it goes and writes it to `stream.ndjson`, the `stream` artifact the Session summary is made from;
 - the result in the common shape (`result`): the cause in the CLI's own words, whether the session hit the provider's
-  usage limit and when that resets, and token usage (turns, tokens in and out, cache reads and writes, per model);
+  usage limit and when that resets, token usage (turns, tokens in and out, cache reads and writes, per model), and how
+  much of the provider's 5-hour and 7-day limit was used when it ended, or none measured (the iteration record keeps one
+  such snapshot per pass of a session, an explicit `"measured": false` where there was none);
 - its own check of a limit the session claims (`probe_limit`), which alone parks the loop and sets the clock.
 
 `session_provider.py` lists the exact names. The staged `settings.json`, `mcp.json` and `tools` are in Claude Code's

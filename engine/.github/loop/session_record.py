@@ -2,6 +2,7 @@
 import json
 
 import common as c
+import owner_gate
 import session_reports
 import session_startup
 
@@ -20,7 +21,7 @@ def session_summary(x, streams=()):
             "startup": session_startup.summary(x["number"]),
             **session_reports.references(x["number"]),
             "status": f.get("status"), "verification": f.get("verification"), "check": f.get("check"), "verdict": f.get("verdict"),
-            "improved": f.get("improved") == "true",
+            "improved": f.get("improved") == "true", "annotation": owner_gate.ROUTINE if f.get("detail") == owner_gate.ROUTINE else None,
             "merged": f.get("merged") == "true", "branch": f.get("branch"), "commit": f.get("commit"),
             "tokens": {"in": num("tokens_in"), "out": num("tokens_out"), "cache_read": num("cache_read"), "cache_write": num("cache_write")},
             "models": json.loads(f["models"]) if f.get("models", "").startswith("{") else {},

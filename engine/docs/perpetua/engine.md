@@ -152,7 +152,7 @@ report carrying the error, up to two times (`fixes`). A gate verdict is not retr
   `owner_gate.reserved_paths` in `policy/params.yml` (a policy field: the owner or the Policymaker sets it; default
   empty) narrows the wait to the paths listed there (`dir/` prefix or glob, as in the other path lists). With a
   non-empty list, a change of work that touches none of them enters after `check` alone, as `accepted` with
-  `improved: true` and the detail "routine change outside the owner's reserved paths, not evaluated"; with an empty
+  `improved: true` and the detail "routine change outside the owner's reserved paths, not evaluated", which the iteration record repeats as the session's `annotation` (null for every other merge); with an empty
   `check` it enters with no verification at all. A change touching at least one reserved path (a move or a deletion
   touches its old path) waits for the owner as a whole, in one request. Paths in `direct_paths` are not compared. An
   empty, null or missing list keeps every change waiting. The list has no effect with `script`.

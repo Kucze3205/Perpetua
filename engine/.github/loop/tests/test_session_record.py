@@ -2,6 +2,7 @@
 import unittest
 
 from fakes import common as c
+import owner_gate
 import session_record as rec
 from session_fixtures import SessionCase
 
@@ -49,3 +50,24 @@ class IterationCacheReadPerTurnTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoutineAnnotationTest(SessionCase):
+    """#457: a session merged as routine work outside the reserved paths says so in the record; no other merge does."""
+    def summary(self, **fields):
+        n = self.issue()
+        c.update_report(n, dict({"verdict": "accepted", "improved": "true", "merged": "true"}, **fields))
+        return rec.session_summary(c.issue(n))
+
+    def test_a_routine_merge_carries_the_annotation_and_improved(self):
+        s = self.summary(detail=owner_gate.ROUTINE)
+        self.assertEqual((s["annotation"], s["improved"]), (owner_gate.ROUTINE, True))
+
+    def test_a_merge_judged_by_a_script_or_accepted_by_the_owner_has_none(self):
+        self.assertIsNone(self.summary(detail="score 0.9 beats 0.8")["annotation"])
+        self.assertIsNone(self.summary()["annotation"])
+
+    def test_routine_merges_are_progress_for_the_no_progress_counter(self):
+        import iteration as it
+        lines = [{"improved": False}, {"improved": True}, {"improved": False}, {"improved": False}]
+        self.assertEqual(it.no_progress(lines), 2)

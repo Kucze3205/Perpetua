@@ -63,6 +63,7 @@ Before starting a ticket and whenever its scope grows, check whether it still fi
 | Cadence, criterion | cadence "iteration after iteration"; design criterion "shortest wall-clock time to the goal" |
 | Execution-layer organization | not a topic for the owner: setup does not ask about an orchestrator. It installs the roles the Policymaker can use and selects the generic orchestrator as the shaper, since the loop does not arm without one; the first Policymaker session decides how the execution layer works, including the shaper's form (a model role or a script rule) |
 | Accepted limits | the engine's limits (`limits` in `engine.yml`) |
+| Commit identity | `author` in `engine.yml` is `null`: setup proposes the owner's git identity (`git config user.name` / `user.email`) as author and committer of every commit of the loop; without it, session output is admitted by `executor` and the engine commits as the Actions bot |
 | Starting roles | existing skills first, a new skill only when nothing fits |
 | Evaluator | the Policymaker owns the evaluator; it changes only through the evaluator verifier |
 | Goal gate | **none** for the goal gate; without an accepted gate the loop never declares its own end |

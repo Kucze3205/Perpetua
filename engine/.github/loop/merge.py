@@ -14,6 +14,7 @@ import check_results
 import closing
 import common as c
 import executor_boundary
+import git_identity
 import iteration as it
 import managed_resources as resources
 import owner_requests as requests
@@ -65,7 +66,8 @@ def fetch_candidate(work, n):
         # settings, a tool's virtualenv links): neither inspected nor admitted. Everything else reaches the checks.
         write = policymaker_session.profile_of(role).get("write") or []
         skip = lambda rel, tracked: not tracked and not c.path_match(rel, write)
-        executor_boundary.import_candidate(work, meta, ".", ref, admission_message(role, n), skip)
+        executor_boundary.import_candidate(work, meta, ".", ref, admission_message(role, n), skip,
+                                          git_identity.admission(lambda: c.cfg()["author"]))
     except (ValueError, OSError, subprocess.SubprocessError):
         print("Session output could not be admitted safely")
         return None, []

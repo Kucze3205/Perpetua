@@ -6,9 +6,8 @@
 resources: {format: layered}     # both catalogs are empty until setup explicitly selects roles
 
 cli_version: "2.1.284"          # pinned Claude Code CLI; a new model may need a newer pin
-author:                          # git author of the loop's commits (the bot stays the committer); empty = the bot
-  name: ""
-  email: ""
+author: null                     # author and committer of the loop's commits: {name: ..., email: ...}; null or empty = as before
+                                 # (session output admitted by `executor`, the engine's own commits by the Actions bot)
 idle_resumes: 3                 # consecutive resumes of a parked session that used the agent without progress: outage, no more resumes
 policy_passes_notice: 10        # one informational owner request when an iteration's policy phase reaches this many passes; nothing stops
 owner: ""                        # GitHub login owner requests are assigned to; empty = the repository owner

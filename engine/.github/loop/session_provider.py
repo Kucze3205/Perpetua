@@ -18,6 +18,8 @@ A provider is a module with:
   `usage` (the report fields `turns`, `peak_context`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `models`),
   `limits` (how much of the provider's 5-hour and 7-day limit was used when the session ended: `five_hour` and `seven_day`,
   each {`used_pct`, `resets_at`} or None; None when the session measured none);
+- `DEFAULT_MODEL` and `model_unavailable(model)`: the model a session falls back to (the Policymaker's, when its own is gone)
+  and whether the provider does not know `model` any more; a usage limit is not that;
 - `probe_limit()`: the engine's own check of a limit the session claims, (limited, reset). Only this parks the loop.
 """
 import claude_provider

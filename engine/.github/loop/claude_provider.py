@@ -19,6 +19,7 @@ SCRIPT = "claude_provider.sh"
 FILES = ("stream_filter.py",)                          # what `SCRIPT run` needs beside it on the session's machine
 RESULT = "claude-execution-output.json"                # the `result` event, written by stream_filter.py
 STREAM = "stream.ndjson"                               # the raw stream of the session, written by stream_filter.py
+DEFAULT_MODEL = "claude-sonnet-5-5"                    # the model of a session whose own model is unavailable; changes with the engine
 WINDOWS = ("five_hour", "seven_day")                   # the limit windows a snapshot reads
 API = "https://api.anthropic.com/v1/"
 HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20"}
@@ -50,6 +51,19 @@ def probe():
         return e.code
     except OSError:
         return 0    # a transient network failure is not a dead credential
+
+
+def model_unavailable(model):
+    """Whether the provider does not know `model` any more (retired, gone from the subscription): HTTP 404 on one token of
+    output. A limit (429), a dead credential or a network failure is not an answer about the model: False."""
+    try:
+        urllib.request.urlopen(request("messages", {"model": model, "max_tokens": 1,
+                                                    "messages": [{"role": "user", "content": "ok"}]}), timeout=30)
+    except urllib.error.HTTPError as e:
+        return e.code == 404
+    except OSError:
+        pass
+    return False
 
 
 def probe_limit():

@@ -56,6 +56,7 @@ You set your own session in `policy/params.yml` `policymaker_session`: `model` (
 `max_turns` and `timeout_minutes`, within your own `ceilings` there and the job's limit; nothing of the owner's bounds them. A model alias is a provider + model pair
 (`fable: {provider: claude, model: claude-fable-5-2}`); every role names its alias in one place (its profile's `model`,
 yours in `policymaker_session.model`), so changing a role's model is one edit. Only the owner adds a session provider.
+If `.session/model-unavailable.json` exists, the provider no longer has the model of your alias (`alias`, `provider`, `model`): you run on the engine's default Claude model so you can correct the alias. A regular role whose model is gone ends `blocked` with cause `start:model-unavailable` and the same three names in its report.
 Engine permissions, tools and safeguards remain owner configuration.
 
 ## Organizing the execution phase

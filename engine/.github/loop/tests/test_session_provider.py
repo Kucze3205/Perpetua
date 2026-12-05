@@ -4,8 +4,12 @@ import json
 import os
 import re
 import tempfile
+import io
 import unittest
+import urllib.error
 from datetime import datetime, timezone
+
+from unittest import mock
 
 import yaml
 
@@ -42,6 +46,20 @@ class ProviderTest(unittest.TestCase):
             got = session_provider.get().result(tmp, "137")
         self.assertEqual((got["cause"], got["limited"], got["reset"], got["usage"]["turns"]), ("no-execution-file exit=137", False, None, None))
 
+
+class ModelUnavailableTest(unittest.TestCase):
+    """#463: a model id the provider does not know (HTTP 404) is told from a usage limit (HTTP 429)."""
+    def answer(self, code):
+        err = urllib.error.HTTPError("u", code, "m", {}, io.BytesIO(b"{}")) if code else OSError("down")
+        with mock.patch.object(claude_provider.urllib.request, "urlopen", side_effect=err if code != 200 else None):
+            return claude_provider.model_unavailable("claude-gone-1")
+
+    def test_an_unknown_model_is_unavailable(self):
+        self.assertTrue(self.answer(404))
+
+    def test_a_limit_a_live_model_or_a_network_failure_is_not(self):
+        for code in (429, 200, 401, 500, 0):
+            self.assertFalse(self.answer(code), code)
 
 
 def windows(five, seven=None, status="allowed"):

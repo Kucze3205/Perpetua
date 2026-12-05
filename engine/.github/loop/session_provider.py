@@ -15,7 +15,9 @@ A provider is a module with:
   (the `stream` artifact and the Session summary are made from that file, in the event shape `session_summary` reads);
 - `result(tmp, exit_code)`: what the session left in `tmp`, in the common shape: `cause` (verbatim, empty when none),
   `limited` and `reset` (the session says it hit the provider's usage limit, and when that resets: a datetime or None),
-  `usage` (the report fields `turns`, `peak_context`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `models`);
+  `usage` (the report fields `turns`, `peak_context`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `models`),
+  `limits` (how much of the provider's 5-hour and 7-day limit was used when the session ended: `five_hour` and `seven_day`,
+  each {`used_pct`, `resets_at`} or None; None when the session measured none);
 - `probe_limit()`: the engine's own check of a limit the session claims, (limited, reset). Only this parks the loop.
 """
 import claude_provider
@@ -24,8 +26,9 @@ PROVIDERS = {claude_provider.NAME: claude_provider}
 DEFAULT = claude_provider.NAME
 
 
-def get(name=DEFAULT):
-    return PROVIDERS[name]
+def get(name=None):
+    """The provider called `name`; none named (a script session, an older record): the default."""
+    return PROVIDERS[name or DEFAULT]
 
 
 def secrets():

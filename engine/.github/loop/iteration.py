@@ -25,7 +25,7 @@ import policy_script
 import session_inputs
 import session_reports
 import session_startup
-from session_record import cache_read_share, session_summary, tag, token_totals  # noqa: F401  (the record's builders live there)
+from session_record import cache_read_share, index_line, session_summary, tag, token_totals  # noqa: F401  (the record's builders live there)
 
 PolicyScriptError = policy_script.PolicyScriptError
 
@@ -80,14 +80,7 @@ def last_closed():
 
 
 def index_lines():
-    out = []
-    for r in records():
-        o = r.get("outcome", {})
-        out.append({"n": r["iteration"], "status": r["status"],
-                    "verdict": (o.get("verdict") or {}).get("value"), "improved": (o.get("verdict") or {}).get("improved", False),
-                    "tasks": len(r.get("tasks", [])), "wall_s": o.get("wall_s"), "tokens": o.get("tokens"),
-                    "orders_refused": (r.get("policy") or {}).get("orders_refused")})
-    return out
+    return [index_line(r) for r in records()]
 
 
 def no_progress(idx=None):
@@ -459,11 +452,6 @@ def policy_errors(name, facts):
     if not (isinstance(errors, list) and len(errors) <= POLICY_ERRORS and all(isinstance(x, str) and 0 < len(x) <= 300 for x in errors)):
         raise PolicyScriptError("policy/%s: `errors` must be a list of up to %s strings of 1 to 300 characters" % (name, POLICY_ERRORS))
     return ["policy/%s: %s" % (name, x) for x in errors]
-
-
-def layer_errors(cwd, activation):
-    """Why the managed definitions in `cwd` are refused by `policy/layer-rules.py` (empty: accepted). Raises PolicyScriptError."""
-    return policy_errors("layer-rules.py", resources.layer_facts(cwd, activation))
 
 
 def read_orders(p, raw=None):

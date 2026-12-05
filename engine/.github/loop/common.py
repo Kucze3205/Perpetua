@@ -31,10 +31,10 @@ ROLE = "role:"
 AGENT_STATUSES = {"done", "partial", "blocked", "rejected"}
 # Report fields written only by the engine. An agent's value for them is dropped when its report is published.
 OWNED = ("attempts", "idle_resumes", "head", "resume_after", "kicks", "kicked", "fixes", "cause", "verification", "check", "verdict", "improved",
-         "merged", "detail", "model", "effort", "turns", "peak_context", "tokens_in", "tokens_out", "cache_read", "cache_write",
+         "merged", "detail", "provider", "model", "effort", "turns", "peak_context", "tokens_in", "tokens_out", "cache_read", "cache_write",
          "models", "agent_s", "gate_s", "total_s", "parked_s", "paused_at", "runner", "branch", "iteration", "artifacts",
          "verifier_issue", "verified_commit", "verifier_passed", "owner_accepted", "owner_accepted_commit", "pass", "ordered",
-         "stage_failures")
+         "stage_failures", "limit_snapshots")
 SECRETS = ("GH_TOKEN", "GITHUB_TOKEN")          # with every session provider's (`session_provider.secrets`)
 
 DEFAULT_TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Skill", "Bash(git:*)", "Bash(python3:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(mkdir:*)"]
@@ -54,9 +54,7 @@ DEFAULTS = {
     "large_file_bytes": 5000000,
     "gate": {"kind": "owner", "command": "", "timeout_minutes": 120, "env_passthrough": []},
     "limits": {"tools": DEFAULT_TOOLS},
-    "policymaker": {"model": "claude-opus-5-5", "effort": "high", "max_turns": 150, "timeout_minutes": 90,
-               "tools": DEFAULT_TOOLS, "write": [resources.EXECUTION + "/", resources.ROOT + "/"]},
-    "policymaker_session_ceilings": None,
+    "policymaker": {"tools": DEFAULT_TOOLS, "write": [resources.EXECUTION + "/", resources.ROOT + "/"]},
     "params": {"no_progress_iterations": None, "quiet_minutes": None, "owner_wait_counts": None},
     "cadence": {"min_interval_minutes": None, "daily_iterations": None},
 }
@@ -89,15 +87,30 @@ def cfg():
 HARD_CAPS = {"fix_rounds": 5, "successor_generations": 5, "backoff_hours": 72, "backoff_steps": 6}
 
 
+# `policy/params.yml` without the loop's values: every field the engine reads, the one list the policy check knows
+# (it refuses any other field). `models` maps a model alias to a provider +
+# model pair (`model_alias`); the Policymaker's session names its alias in `policymaker_session.model`.
+PARAMS = {"shaper": None, "criterion": "",
+          "models": {"default": {"provider": "claude", "model": "claude-sonnet-5-5"}, "opus": {"provider": "claude", "model": "claude-opus-5-5"}},
+          "efforts": ["low", "medium", "high"], "ceilings": {"job_minutes": 240, "iteration_minutes": None, "max_turns": 150},
+          "policymaker_session": {"model": "opus", "effort": "high", "max_turns": 150, "timeout_minutes": 90},
+          "policymaker_triggers": {"every_iterations": None, "no_progress": None},
+          "limits": {"fix_rounds": 2, "successor_generations": 3, "backoff_hours": [1, 5, 24]},
+          "cadence": {"min_interval_minutes": None, "daily_iterations": None},
+          "policymaker_only_roles": ["evaluator", "audit"], "audit_exports_window": 3,
+          "stream_retention_iterations": 8, "startup_token_warning": 100000, "owner_gate": {"reserved_paths": []}}
+PARAMS_DEFAULTS = PARAMS
+PARAMS_MAPS = ("models",)                         # the policy's own names (aliases): any key is known there
+
+
 def params():
-    p = {"shaper": None, "criterion": "", "models": {"default": "claude-sonnet-5-5"}, "efforts": ["low", "medium", "high"],
-         "ceilings": {"job_minutes": 240, "iteration_minutes": None, "max_turns": 150},
-         "policymaker_triggers": {"every_iterations": None, "no_progress": None},
-         "limits": {"fix_rounds": 2, "successor_generations": 3, "backoff_hours": [1, 5, 24]},
-         "cadence": {"min_interval_minutes": None, "daily_iterations": None},
-         "policymaker_only_roles": ["evaluator", "audit"], "audit_exports_window": 3,
-         "stream_retention_iterations": 8, "startup_token_warning": 100000, "owner_gate": {"reserved_paths": []}}
-    return merged(p, load_yaml(resources.PARAMS))
+    """`policy/params.yml` over `PARAMS`. The loop's `models` replace the engine's whole: an alias exists only where the
+    policy names it."""
+    own = load_yaml(resources.PARAMS)
+    out = merged(PARAMS, own)
+    if isinstance(own.get("models"), dict):
+        out["models"] = own["models"]
+    return out
 
 
 def limits():

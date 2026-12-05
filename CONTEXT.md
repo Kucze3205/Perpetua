@@ -213,6 +213,15 @@ changes nothing else. Judges how the loop uses its environment, never the
 quality of the work (that is the evaluator).
 _Avoid_: monitoring, telemetry
 
+**Policy check**:
+The engine's answer to "does this policy work with this engine", given for any
+state of the managed definitions (the current one, a change about to merge, a
+state from history) as a list of reasons, each naming the field, role or script
+at fault. Only the engine can give it, because only it knows what it reads: a
+field of the policy's parameters that the engine does not read fails it. A merge
+refuses a change to the managed definitions that fails it.
+_Avoid_: lint, policy validator
+
 **Change gate**:
 The verdict "not worse than what is accepted" that a piece of work must get
 before it enters the main line. Issued by the evaluator or the owner, as the

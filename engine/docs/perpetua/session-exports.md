@@ -72,14 +72,11 @@ The first iteration of the loop always opens with a Policymaker session, even wi
 disabled. The Policymaker decides whether and when to order the first audit; the engine does
 not schedule an audit itself. Later audit timing remains the Policymaker's decision.
 
-Policymaker tunes `policymaker_session.model` (a concrete model identifier), `effort`,
-`max_turns`, and `timeout_minutes` in `policy/params.yml`. Owner-controlled
-`engine.yml` `policymaker_session_ceilings` lists allowed `models` and `efforts` and sets
-hard turn/time maxima. Disallowed models/efforts and invalid positive-integer limits
-block session startup; numeric requests above maxima are capped. Policymaker issue labels
-cannot override model/effort. Existing task and runner time ceilings still apply.
-Older installations without owner ceilings retain their existing engine Policymaker
-profile as their ceiling. Tools, permissions and engine flags stay in engine config.
+Policymaker sets `policymaker_session.model` (a model alias from `models`: provider +
+model), `effort`, `max_turns`, and `timeout_minutes` in `policy/params.yml`. A value the
+engine cannot use falls back to the engine's default. Policymaker issue labels cannot
+override model/effort. The `ceilings` in `policy/params.yml` and the runner's job limit
+still apply. Tools, permissions and engine flags stay in engine config.
 Staging rechecks current consent and recomputes execution parameters against the
 prep job's values. A changed profile, owner limit, gate, CLI pin or execution setting
 stops startup; the next dispatch resolves the current accepted configuration.

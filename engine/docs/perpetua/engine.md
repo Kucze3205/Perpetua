@@ -45,7 +45,8 @@ review/reconfiguration by repeating setup is not implemented.
 `limits.fix_rounds` (cap 5), `limits.successor_generations` (5) and
 `limits.backoff_hours` (up to 6 steps of 72 h). It also holds the defaults of `policymaker_only_roles`,
 `audit_exports_window` (cap 20), `stream_retention_iterations` and `startup_token_warning`, and the owner's
-`owner_gate.reserved_paths` ([change gate](#the-change-gate)).
+`owner_gate.reserved_paths` ([change gate](#the-change-gate)). A field the engine does not read fails the
+[policy check](managed-resources.md#layer-rules-and-activation-validation), so a merge refuses it.
 
 `cadence` in `policy/params.yml` can only be stricter than the owner's in `engine.yml`: for each bound the engine takes the
 stricter value (the longer interval, the smaller daily count), so a looser policy value has no effect.
@@ -152,7 +153,7 @@ report carrying the error, up to two times (`fixes`). A gate verdict is not retr
   `owner_gate.reserved_paths` in `policy/params.yml` (a policy field: the owner or the Policymaker sets it; default
   empty) narrows the wait to the paths listed there (`dir/` prefix or glob, as in the other path lists). With a
   non-empty list, a change of work that touches none of them enters after `check` alone, as `accepted` with
-  `improved: true` and the detail "routine change outside the owner's reserved paths, not evaluated"; with an empty
+  `improved: true` and the detail "routine change outside the owner's reserved paths, not evaluated", which the iteration record repeats as the session's `annotation` (null for every other merge); with an empty
   `check` it enters with no verification at all. A change touching at least one reserved path (a move or a deletion
   touches its old path) waits for the owner as a whole, in one request. Paths in `direct_paths` are not compared. An
   empty, null or missing list keeps every change waiting. The list has no effect with `script`.
@@ -226,7 +227,7 @@ A plain script (`watchdog.yml`, every 30 minutes and on demand), never an agent:
 - probes the session provider's credential (Claude's in the box): dead or revoked is an outage and a red run (the e-mail to the author of the workflow file is
   the free push channel);
 - `idle_resumes` (`engine.yml`, default 3) is the progress breaker: that many consecutive resumes of one parked session
-  that used the agent (`agent_s` or tokens) and made no progress (no turns, no new commit) open an outage and the session is not
+  that used the agent (`agent_s` or tokens) and made no progress (no turns, the same tree on `task/N`) open an outage and the session is not
   resumed again. Waiting for a limit reset without using the agent does not count; parking does not use up resumes, only the
   breaker and the 30-day age limit end a wait. A parked session commits nothing: reports freeze only in a final state.
 - three consecutive `crashed` sessions without a commit is an outage; three fruitless kicks of one issue too; three failed
@@ -255,7 +256,7 @@ A plain script (`watchdog.yml`, every 30 minutes and on demand), never an agent:
 One issue labelled `loop:status`, pinned, that the engine overwrites (`loop_status.py`) at three moments: the end of
 every session's epilogue, every owner answer and every watchdog check. It shows the open iteration, or the last recorded
 one: a header (iteration, state, goal reached or not, start, duration, engine version), **Working on** (the goal on one
-line, then the tasks by status), **Active roles** (one row per session: model, effort, tokens, cache), the **task graph**
+line, then the tasks by status), **Active roles** (one row per session: provider, model, effort, tokens, cache), the **task graph**
 (Mermaid), this iteration's **policy changes** and a link to each session's run Summary.
 
 It only shows. It is rendered from the facts the iteration record is built from (`iteration.build_record`), nothing is

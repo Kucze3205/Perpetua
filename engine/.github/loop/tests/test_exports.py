@@ -1,4 +1,4 @@
-"""Declarative export scopes, fetch outcomes and immutable owner ceilings."""
+"""Declarative export scopes, fetch outcomes and the Policymaker's own session profile."""
 import json
 import os
 import tempfile
@@ -111,32 +111,21 @@ class ExportsTest(unittest.TestCase):
 
 class PolicymakerSessionTest(unittest.TestCase):
     def setUp(self):
-        self.cfg = {"verifier_role": "verifier", "policymaker": {"model": "large", "effort": "high", "max_turns": 150, "timeout_minutes": 90,
-                                "tools": ["Read"], "write": ["policy/"]},
-                    "policymaker_session_ceilings": {"models": ["large", "small"], "efforts": ["low", "medium", "high"],
-                                                "max_turns": 100, "timeout_minutes": 60}}
+        self.cfg = {"verifier_role": "verifier", "policymaker": {"tools": ["Read"], "write": ["policy/"]}}
 
     def profile(self, tune):
         with patch.object(c, "cfg", return_value=self.cfg), patch.object(c, "params", return_value={"policymaker_session": tune}):
             return policymaker_session.profile()
 
-    def test_policymaker_tunes_resources_with_owner_numeric_caps(self):
-        p = self.profile({"model": "small", "effort": "low", "max_turns": 9999, "timeout_minutes": 9999})
-        self.assertEqual((p["model"], p["effort"], p["max_turns"], p["timeout_minutes"]), ("small", "low", 100, 60))
+    def test_the_policymaker_sets_its_own_model_effort_turns_and_time(self):
+        p = self.profile({"model": "fable", "effort": "max", "max_turns": 9999, "timeout_minutes": 9999})
+        self.assertEqual((p["model"], p["effort"], p["max_turns"], p["timeout_minutes"]), ("fable", "max", 9999, 9999))
         self.assertEqual(p["tools"], ["Read"])
 
-    def test_disallowed_models_efforts_permissions_and_invalid_numbers_are_rejected(self):
-        for tune in ({"model": "unapproved"}, {"effort": "unapproved"}, {"tools": ["Bash"]},
-                     {"max_turns": True}, {"timeout_minutes": -1}):
-            with self.assertRaises(ValueError, msg=str(tune)):
-                self.profile(tune)
-
-    def test_legacy_config_is_an_owner_ceiling(self):
-        self.cfg.pop("policymaker_session_ceilings")
-        p = self.profile({"max_turns": 999})
-        self.assertEqual(p["max_turns"], 150)
-        with self.assertRaises(ValueError):
-            self.profile({"model": "small"})
+    def test_permissions_stay_the_owners_and_unusable_values_fall_back_to_the_defaults(self):
+        p = self.profile({"tools": ["Bash"], "write": ["/"], "max_turns": True, "timeout_minutes": -1, "model": ""})
+        self.assertEqual((p["tools"], p["write"]), (["Read"], ["policy/"]))
+        self.assertEqual((p["model"], p["max_turns"], p["timeout_minutes"]), ("opus", 150, 90))
 
 
 class ExportPipelineTest(SessionCase):
@@ -146,10 +135,10 @@ class ExportPipelineTest(SessionCase):
             return {key.upper(): value for key, value in (line.strip().split("=", 1) for line in fh if "=" in line)
                     if key not in ("start", "consented")}
 
-    def test_stage_blocks_a_lowered_owner_ceiling_after_prep(self):
+    def test_stage_blocks_a_policymaker_session_changed_after_prep(self):
         n = self.issue("policymaker")
         environment = self.execution_environment(n)
-        self.w.push_main({"engine.yml": self.YML + "\npolicymaker_session_ceilings:\n  models: [claude-opus-5-5]\n  efforts: [high]\n  max_turns: 5\n  timeout_minutes: 3\n"}, "owner lowered ceiling after prep")
+        self.w.push_main({"policy/params.yml": fakes.POLICY_PARAMS + "policymaker_session: {model: default, max_turns: 5}\n"}, "tuned after prep")
         c.sync_main()
         with patch.dict(os.environ, environment):
             with self.assertRaisesRegex(SystemExit, "configuration changed after prep"):
@@ -186,23 +175,22 @@ class ExportPipelineTest(SessionCase):
             result = json.load(fh)["results"][0]
         self.assertEqual((result["source"], result["status"]), ("records", "unavailable"))
 
-    def test_policymaker_labels_do_not_escape_owner_ceilings(self):
+    def test_the_policymaker_session_ignores_model_and_effort_labels(self):
         n = self.issue("policymaker", labels=["model:unapproved", "effort:unapproved"])
         session_start.resolve(n)
         with open(self.out, encoding="utf-8") as fh:
             output = dict(line.strip().split("=", 1) for line in fh if "=" in line)
         self.assertEqual((output["model"], output["effort"]), ("claude-opus-5-5", "high"))
 
-    def test_resolve_enforces_owner_ceilings_over_policy_params_and_issue_limits(self):
-        self.w.push_main({"engine.yml": self.YML + "\npolicymaker_session_ceilings:\n  models: [claude-sonnet-5-5]\n  efforts: [low]\n  max_turns: 20\n  timeout_minutes: 10\n",
-                          "policy/params.yml": fakes.POLICY_PARAMS + "\npolicymaker_session:\n  model: claude-sonnet-5-5\n  effort: low\n  max_turns: 9999\n  timeout_minutes: 9999\n"}, "owner ceiling and policy tuning")
+    def test_the_job_limit_bounds_the_policymakers_own_turns_and_time(self):
+        self.w.push_main({"policy/params.yml": fakes.POLICY_PARAMS + "\npolicymaker_session:\n  model: default\n  effort: low\n  max_turns: 9999\n  timeout_minutes: 9999\n"}, "policy tuning")
         c.sync_main()
         n = self.issue("policymaker", body='<!-- limits: {"max_turns": 9999, "timeout_minutes": 9999} -->')
         session_start.resolve(n)
         with open(self.out, encoding="utf-8") as fh:
             output = dict(line.strip().split("=", 1) for line in fh if "=" in line)
         self.assertEqual((output["model"], output["effort"], output["max_turns"], output["agent_timeout"]),
-                         ("claude-sonnet-5-5", "low", "20", "10"))
+                         ("claude-sonnet-5-5", "low", "150", "205"))      # params ceilings; 355 - 30 - 120 for the gate
 
 
 if __name__ == "__main__":

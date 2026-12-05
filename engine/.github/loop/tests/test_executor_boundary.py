@@ -1,4 +1,5 @@
-"""Admission writes the same commit whatever it skips doing for unchanged files, and its git cost follows the changes."""
+"""Admission writes the same commit whatever it skips doing for unchanged files, and its git cost follows the changes. The
+commit has the real date: the same output on the same parent keeps the commit (and the date) it was first admitted as."""
 import json
 import os
 import shutil
@@ -78,9 +79,52 @@ class AdmissionTest(unittest.TestCase):
         _, tree = self.admit()
         self.assertEqual(tree, run(self.repo, "rev-parse", self.meta["baseline"] + "^{tree}"))
 
-    def test_the_same_output_is_the_same_commit(self):
+    def admit_at(self, when, parent=None):
+        with mock.patch.object(boundary, "now", return_value=when):
+            return boundary.import_candidate(self.work, self.meta, self.repo, "refs/heads/task/1", "worker #1: session output",
+                                             parent=parent)
+
+    def dates(self, commit):
+        return run(self.repo, "log", "-1", "--format=%at %ct", commit)
+
+    def test_the_commit_has_the_real_date(self):
         write(self.work, "edit.txt", b"after\n")
-        self.assertEqual(self.admit()[0], self.admit()[0])
+        self.assertEqual(self.dates(self.admit_at(1764590000)), "1764590000 1764590000")
+
+    def test_the_same_output_later_is_the_same_commit_with_its_first_date(self):
+        write(self.work, "edit.txt", b"after\n")
+        first = self.admit_at(1764590000)
+        self.assertEqual(self.admit_at(1764599999), first)
+        self.assertEqual(run(self.repo, "rev-parse", "refs/heads/task/1"), first)
+        self.assertEqual(self.dates(first), "1764590000 1764590000")
+
+    def test_a_changed_output_is_one_new_commit_on_the_baseline(self):
+        write(self.work, "edit.txt", b"after\n")
+        first = self.admit_at(1764590000)
+        write(self.work, "edit.txt", b"again\n")
+        second = self.admit_at(1764599999)
+        self.assertNotEqual(second, first)
+        self.assertEqual(run(self.repo, "rev-parse", second + "^"), self.meta["baseline"])
+        self.assertEqual(self.dates(second), "1764599999 1764599999")
+
+    def test_an_output_that_changes_nothing_is_no_commit(self):
+        self.assertEqual(self.admit()[0], self.meta["baseline"])
+
+    def test_a_resume_from_its_own_admission_keeps_one_commit_on_the_parent(self):
+        """A resume starts from the session's admission: the same files leave it in place, changed ones replace it."""
+        write(self.work, "edit.txt", b"after\n")
+        first = self.admit_at(1764590000)
+        run(self.work, "fetch", "-q", self.repo, "refs/heads/task/1")
+        run(self.work, "checkout", "-q", "-f", "FETCH_HEAD")
+        boundary.record(self.work, self.trusted)
+        with open(os.path.join(self.trusted, "executor-baseline.json"), encoding="utf-8") as fh:
+            self.meta = json.load(fh)
+        base = run(self.repo, "rev-parse", first + "^")
+        self.assertEqual(self.admit_at(1764599999, parent=base), first)
+        write(self.work, "edit.txt", b"again\n")
+        changed = self.admit_at(1764599999, parent=base)
+        self.assertEqual(run(self.repo, "rev-parse", changed + "^"), base)
+        self.assertEqual(run(self.repo, "rev-parse", changed + ":edit.txt"), run(self.work, "hash-object", "edit.txt"))
 
     def test_skipped_paths_are_not_read_and_a_skipped_tracked_path_is_dropped(self):
         write(self.work, "debris/x", b"junk\n")

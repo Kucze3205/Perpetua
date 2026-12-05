@@ -19,6 +19,7 @@ import iteration as it
 import managed_resources as resources
 import owner_gate
 import owner_requests as requests
+import policy_check
 import policymaker_session
 import session_reports
 
@@ -49,13 +50,18 @@ def admission_message(role, n):
 
 
 def fetch_candidate(work, n):
-    """The files the session left, as one commit on its staged baseline in `refs/heads/task/N` of the trusted checkout:
+    """The files the session left, as one commit on its staged baseline (on a resume, on the parent of the session's own
+    admission: `admission_parent`) in `refs/heads/task/N` of the trusted checkout:
     objects only, nothing of the agent's repository (its commits, config, hooks) is ever read or executed. Returns
     (short sha, protected paths the change touches). The branch goes to origin only when it touches none: GitHub refuses
     a token's push of workflow files, and such a change is refused at merge anyway."""
     trusted = os.path.join(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()), "trusted")
     baseline = os.path.join(trusted, "executor-baseline.json")
     ref = "refs/heads/task/%s" % n
+    d = c.default_branch()
+    c.git(".", "fetch", "-q", "origin", d, check=False, remote=True)
+    # what an earlier job admitted ("Prepare the checks", the run before a resume): the same output stays that commit
+    c.git(".", "fetch", "-q", "origin", "+%s:%s" % (ref, ref), check=False, remote=True)
     try:
         if not os.path.isdir(work) or not os.path.isfile(baseline):
             print("Required session admission metadata unavailable")
@@ -68,12 +74,10 @@ def fetch_candidate(work, n):
         write = policymaker_session.profile_of(role).get("write") or []
         skip = lambda rel, tracked: not tracked and not c.path_match(rel, write)
         executor_boundary.import_candidate(work, meta, ".", ref, admission_message(role, n), skip,
-                                          git_identity.admission(lambda: c.cfg()["author"]))
+                                          git_identity.admission(lambda: c.cfg()["author"]), admission_parent(meta["baseline"], role, n, d))
     except (ValueError, OSError, subprocess.SubprocessError):
         print("Session output could not be admitted safely")
         return None, []
-    d = c.default_branch()
-    c.git(".", "fetch", "-q", "origin", d, check=False, remote=True)
     touched = [f for f in c.git(".", "diff", "--name-only", "origin/%s...task/%s" % (d, n), check=False).stdout.split()
                if resources.is_protected(f)]
     if not touched:
@@ -81,6 +85,17 @@ def fetch_candidate(work, n):
         if r.returncode:
             print("task/%s was not pushed: %s" % (n, (r.stderr or r.stdout).strip()))
     return c.git(".", "rev-parse", "--short", "task/%s" % n).stdout.strip(), touched
+
+
+def admission_parent(baseline, role, n, default_branch):
+    """What the session's output is one commit on: a resume (or a fix round) starts from the session's own admission on
+    `task/N` (its message names this role and issue, whatever the title is now), which its output replaces on that
+    admission's parent, so a session stays one commit however often it resumes. Any other baseline (main, another
+    session's work, an admission already on main) is the parent itself (None)."""
+    parents, _, subject = c.git(".", "log", "-1", "--format=%P%n%s", baseline, check=False).stdout.partition("\n")
+    on_main = c.git(".", "merge-base", "--is-ancestor", baseline, "origin/%s" % default_branch, check=False).returncode == 0
+    own = subject.startswith("%s #%s: " % (role, n)) and len(parents.split()) == 1
+    return parents.strip() if own and not on_main else None
 
 
 def verification_commands(body):
@@ -134,7 +149,7 @@ def merge_branch(n, role, i, override=None, verified=False, checked_commit=None,
 @contextlib.contextmanager
 def attempt(n, role, i, k=1, override=None, verified=False, checked_commit=None, checked_evaluator_rev=None, boundary=False):
     """One try of a merge up to its push, on the current default branch: yields (res, cand). `cand` is the rebased tree that
-    passed every check, or None when `res` is the final result. The rebase is reproducible (committer date of the baseline):
+    passed every check, or None when `res` is the final result. The rebase is reproducible (committer date of the candidate):
     the same candidate on the same main is the same commit, so the checks "Prepare the checks" planned are this try's."""
     prof = policymaker_session.profile_of(role) or {}
     br = "task/%s" % n
@@ -159,7 +174,7 @@ def attempt(n, role, i, k=1, override=None, verified=False, checked_commit=None,
         yield dict(res, **early), None
         return
     with Tree("origin/%s" % br) as cand:
-        date = "@%s +0000" % c.git(".", "log", "-1", "--format=%ct", baseline).stdout.strip()
+        date = "@%s +0000" % c.git(".", "log", "-1", "--format=%ct", branch_sha).stdout.strip()
         final = checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, date)
         yield (final, None) if final else (res, cand)
 
@@ -175,9 +190,9 @@ def checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, dat
         try:
             resources.role_profiles(cand)
             if boundary or any(resources.is_managed(f) for f in res["changed"]):
-                refused = [e for e in [resources.shaper_error(cand)] if e] + it.layer_errors(cand, boundary)
+                refused = policy_check.reasons(cand, boundary)
                 if refused:
-                    return dict(res, result="invalid-resources", detail="; ".join(refused[:6]))
+                    return dict(res, result="invalid-resources", detail="; ".join(refused))
         except (ValueError, it.PolicyScriptError) as error:
             return dict(res, result="invalid-resources", detail=str(error))
     if checked_evaluator_rev and resources.evaluator_revision("HEAD", cand) != checked_evaluator_rev:

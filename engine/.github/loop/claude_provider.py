@@ -18,6 +18,8 @@ SECRETS = (CREDENTIAL, "ANTHROPIC_API_KEY")          # never reach a subprocess 
 SCRIPT = "claude_provider.sh"
 FILES = ("stream_filter.py",)                          # what `SCRIPT run` needs beside it on the session's machine
 RESULT = "claude-execution-output.json"                # the `result` event, written by stream_filter.py
+STREAM = "stream.ndjson"                               # the raw stream of the session, written by stream_filter.py
+WINDOWS = ("five_hour", "seven_day")                   # the limit windows a snapshot reads
 API = "https://api.anthropic.com/v1/"
 HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20"}
 
@@ -74,7 +76,36 @@ def result(tmp, exit_code):
     """What the session left in `tmp`, in the common shape (`session_provider.result`)."""
     path = os.path.join(tmp, RESULT)
     cause, limited, reset = machine_cause(path, exit_code)
-    return {"cause": cause, "limited": limited, "reset": reset, "usage": usage_fields(path)}
+    return {"cause": cause, "limited": limited, "reset": reset, "usage": usage_fields(path),
+            "limits": limit_snapshot(os.path.join(tmp, STREAM))}
+
+
+def limit_snapshot(stream_path):
+    """How much of each limit window the pass had used, from the last `rate_limit_event` of its stream that reports windows
+    (`rate_limit_info.unifiedWindows`; a rejection reports none, so it never hides the reading before it):
+    {window: {"used_pct", "resets_at"} or None}. None when no event reported windows: no measurement, never a zero."""
+    last = None
+    try:
+        with open(stream_path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"unifiedWindows"' not in line:
+                    continue
+                try:
+                    w = json.loads(line)["rate_limit_info"]["unifiedWindows"]
+                    snap = {k: window(w.get(k)) for k in WINDOWS}
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                last = snap if any(snap.values()) else last
+    except OSError:
+        pass
+    return last
+
+
+def window(w):
+    """One window: `utilization` 0.16 -> 16 percent, and its reset; None when the event does not report it."""
+    if not isinstance(w, dict) or not isinstance(w.get("utilization"), (int, float)) or not isinstance(w.get("resetsAt"), int):
+        return None
+    return {"used_pct": round(w["utilization"] * 100), "resets_at": c.iso(datetime.fromtimestamp(w["resetsAt"], timezone.utc))}
 
 
 def machine_result(path):

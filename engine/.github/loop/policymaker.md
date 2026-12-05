@@ -52,8 +52,11 @@ Your changes to managed definitions take effect before the orders start, so they
 `tasks`. The changes of that run and of the runs after it then merge together at the first run that does not defer, or
 at the end of the policy phase.
 
-You may tune `policy/params.yml` `policymaker_session` within the owner's `engine.yml`
-`policymaker_session_ceilings`. Engine permissions, tools and safeguards remain owner configuration.
+You set your own session in `policy/params.yml` `policymaker_session`: `model` (a model alias from `models`), `effort`,
+`max_turns` and `timeout_minutes`, within your own `ceilings` there and the job's limit; nothing of the owner's bounds them. A model alias is a provider + model pair
+(`fable: {provider: claude, model: claude-fable-5-2}`); every role names its alias in one place (its profile's `model`,
+yours in `policymaker_session.model`), so changing a role's model is one edit. Only the owner adds a session provider.
+Engine permissions, tools and safeguards remain owner configuration.
 
 ## Organizing the execution phase
 

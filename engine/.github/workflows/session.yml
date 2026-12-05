@@ -1,5 +1,5 @@
-# One session of the loop. Single input: the issue number. Role, model and limits come from the issue's labels
-# and policy/profiles.yml. Started only by the engine (`launch` in common.py), never by hand.
+# One session of the loop. Single input: the issue number. Role, model alias (provider + model) and limits come from
+# the issue's labels, the role's profile and policy/params.yml. Started only by the engine (`launch` in common.py), never by hand.
 #
 # Six jobs (ADR-0006): "Prepare the session" (GitHub token) puts everything the agent needs in a bundle; "Prepare the
 # session inputs (policy scripts)" (`permissions: {}`, no secret, no checkout) runs the loop's policy scripts on it and
@@ -50,6 +50,7 @@ jobs:
       go: ${{ steps.autopilot.outputs.go }}
       kind: ${{ steps.settings.outputs.kind }}
       role: ${{ steps.settings.outputs.role }}
+      provider: ${{ steps.settings.outputs.provider }}
       model: ${{ steps.settings.outputs.model }}
       effort: ${{ steps.settings.outputs.effort }}
       tool: ${{ steps.settings.outputs.tool }}
@@ -111,6 +112,7 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           ROLE: ${{ steps.settings.outputs.role }}
           KIND: ${{ steps.settings.outputs.kind }}
+          PROVIDER: ${{ steps.settings.outputs.provider }}
           MODEL: ${{ steps.settings.outputs.model }}
           EFFORT: ${{ steps.settings.outputs.effort }}
           TOOLS: ${{ steps.settings.outputs.tools }}
@@ -401,6 +403,7 @@ jobs:
       ISSUE: ${{ inputs.issue }}
       ROLE: ${{ needs.prep.outputs.role }}
       KIND: ${{ needs.prep.outputs.kind }}
+      PROVIDER: ${{ needs.prep.outputs.provider }}
       MODEL: ${{ needs.prep.outputs.model }}
       EFFORT: ${{ needs.prep.outputs.effort }}
       ITERATION: ${{ needs.prep.outputs.iteration }}

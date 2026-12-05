@@ -11,6 +11,7 @@ import executor_boundary
 import iteration as it
 import managed_resources as resources
 import merge
+import model_alias
 import owner_requests as requests
 import policy_inputs
 import policymaker_session
@@ -40,27 +41,25 @@ def secret_pool():
     return sorted(k for k in (step.get("env") or {}) if k not in session_provider.secrets())
 
 
-def model_id(alias):
-    return c.params()["models"].get(alias, alias)
-
-
 def session_options(i, role, p):
-    """Execution parameters shared by prep and the startup recheck."""
+    """Execution parameters shared by prep and the startup recheck. ValueError: the session's model alias names no
+    provider + model pair this loop has (`model_alias`)."""
     labels = c.label_names(i)
     ceil = c.params()["ceilings"]
     lim = json.loads(c.marker(i["body"], "limits") or "{}")
-    alias = c.label_value(labels, "model:") or p.get("model") or "default"
-    model = p["model"] if role == "policymaker" else model_id(alias)
+    agent = p.get("agent") is not False
+    # the Policymaker's alias is only the one in its session profile; a task's label goes before its role's profile
+    alias = (p.get("model") if role == "policymaker" else c.label_value(labels, "model:") or p.get("model")) or "default"
+    chosen = model_alias.resolve(alias) if agent else {"provider": "", "model": ""}
     effort = p["effort"] if role == "policymaker" else c.label_value(labels, "effort:") or p.get("effort") or "medium"
     cfg = c.cfg()
     gate_min = int(cfg["gate"].get("timeout_minutes") or 0) if cfg["gate"]["kind"] == "script" else 0
     cap = JOB_MAX_MIN - 30 - gate_min
     timeout = min(int(x) for x in (lim.get("timeout_minutes") or cap, p.get("timeout_minutes") or ceil["job_minutes"], ceil["job_minutes"], cap))
     turns = min(int(x) for x in (lim.get("max_turns") or 10**6, p.get("max_turns") or ceil["max_turns"], ceil["max_turns"]))
-    fingerprint = {"profile": p, "limits": cfg["limits"], "cli_version": cfg["cli_version"], "gate": cfg["gate"],
-                   "policymaker_session_ceilings": cfg.get("policymaker_session_ceilings")}
-    return {"kind": "script" if p.get("agent") is False else "agent", "role": role,
-            "model": model, "effort": effort, "tools": ",".join(list(p.get("tools") or []) + ["Skill"] + merge.verification_rules(i["body"])),
+    fingerprint = {"profile": p, "limits": cfg["limits"], "cli_version": cfg["cli_version"], "gate": cfg["gate"]}
+    return {"kind": "agent" if agent else "script", "role": role,
+            "provider": chosen["provider"], "model": chosen["model"], "effort": effort, "tools": ",".join(list(p.get("tools") or []) + ["Skill"] + merge.verification_rules(i["body"])),
             "max_turns": turns, "agent_timeout": timeout, "job_timeout": timeout + gate_min + 30,
             "iteration": "%04d" % (c.iteration_of(labels) or 0),
             "profile_digest": hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()}
@@ -75,7 +74,7 @@ def resolve(n):
     role = roles[0]
     try:
         p = policymaker_session.profile_of(role)
-    except ValueError as error:
+    except ValueError as error:          # the managed definitions cannot be read (`managed_resources`)
         closing.close_out(n, i, "blocked", {"cause": "start:policymaker-session"}, str(error))
         watchdog.reconcile()
         raise SystemExit(str(error))
@@ -100,7 +99,12 @@ def resolve(n):
             closing.block_secret_missing(n, i, name)
             watchdog.reconcile()
             raise SystemExit("secret-missing:" + name)
-    options = session_options(i, role, p)
+    try:
+        options = session_options(i, role, p)
+    except ValueError as error:
+        closing.close_out(n, i, "blocked", {"cause": "start:model-alias"}, "The session did not start: %s." % error)
+        watchdog.reconcile()
+        raise SystemExit(str(error))
     branch = "task/%s" % n
     has = c.git(".", "ls-remote", "--exit-code", "--heads", "origin", branch, check=False, remote=True).returncode == 0
     wanted = c.marker(i["body"], "start-branch")
@@ -112,7 +116,7 @@ def resolve(n):
         raise SystemExit(why)
     c.edit_labels(n, remove=["blocked:rate-limit"])
     agent = options["kind"] == "agent"
-    provider = session_provider.get()
+    provider = session_provider.get(options["provider"])
     c.set_output(**options, start=start, consented="true" if granted else "false",
                  tool=provider.TOOL if agent else "", tool_version=provider.tool_version() if agent else "",
                  secrets="|%s|" % "|".join(names) if names else "")
@@ -162,10 +166,13 @@ def stage(n, work, trusted, bundle):
         _, error = requests.consent_status(p, labels)
         if error:
             raise SystemExit("session profile changed or consent is no longer valid: " + error)
+    try:
+        options = session_options(i, role, p)
+    except ValueError as error:
+        raise SystemExit("invalid session profile: " + str(error))
     # Real workflow sessions carry KIND. Test/finalize callers may have unrelated MODEL env values.
     if "KIND" in os.environ:
-        expected = session_options(i, role, p)
-        for key, value in expected.items():
+        for key, value in options.items():
             env_key = key.upper()
             if env_key in os.environ and os.environ[env_key] != str(value):
                 raise SystemExit("session configuration changed after prep: " + env_key)
@@ -211,7 +218,7 @@ def stage(n, work, trusted, bundle):
         fh.write(",".join(security.tool_names(p)))
     with open(os.path.join(trusted, "mcp.json"), "w", encoding="utf-8") as fh:
         json.dump({"mcpServers": {}}, fh)
-    provider = session_provider.get()
+    provider = session_provider.get(options["provider"])
     for f in ("agent.sh", "remaining.py", "session_artifact.py") + provider.FILES:
         shutil.copy(".github/loop/" + f, trusted)
     shutil.copy(".github/loop/" + provider.SCRIPT, os.path.join(trusted, "provider.sh"))
@@ -237,5 +244,5 @@ def stage(n, work, trusted, bundle):
     executor_boundary.record(work, trusted)
     startup_plan = None
     if p.get("agent") is not False and os.path.isfile(os.path.join(resources.ROOT, "session-startup.py")):
-        startup_plan = session_startup.plan(n, role, session_options(i, role, p)["model"], work, trusted, shaper="loop:shaper" in labels)
+        startup_plan = session_startup.plan(n, role, options["model"], work, trusted, shaper="loop:shaper" in labels)
     policy_inputs.pack(bundle, state_facts, startup_plan)

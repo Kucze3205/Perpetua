@@ -21,8 +21,10 @@ STAGE_RETRY_MIN = (5, 30)       # the waits before a session GitHub kept from st
 def park(n, i, f, upd, prose, reset, head):
     """Park for the provider; the clock is the limit reset. Returns None when parked, else why the session ends.
     Waiting costs nothing, so it is bounded by the age limit and by the progress breaker: K resumes in a row that used
-    the agent and moved nothing (no turns, the branch head unmoved) open an outage."""
+    the agent and moved nothing (no turns, the same tree on the branch: its date or its commit may differ) open an outage.
+    `head` is the branch's commit; the report keeps its tree."""
     kk = int(f.get("attempts", 0)) + 1
+    head = head and c.git(".", "rev-parse", "--short", head + "^{tree}", check=False).stdout.strip()
     if (c.now() - c.parse_time(i["created_at"])).days >= MAX_AGE_DAYS:
         return "The issue is too old."
     spent = bool(upd.get("agent_s") or (upd.get("tokens_in") or 0) + (upd.get("tokens_out") or 0))

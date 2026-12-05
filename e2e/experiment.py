@@ -156,15 +156,15 @@ def build(args):
         light, tools=["Read", "Grep", "Glob", "Write", "Edit", "Bash(git:*)", "Bash(python3:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(mkdir:*)"],
         write=["src/**"]))
     params = c.load_yaml(work / "policy/params.yml")
-    params.update(shaper="orchestrator", models={"default": HAIKU, "opus": HAIKU},
+    haiku = {"provider": "claude", "model": HAIKU}
+    params.update(shaper="orchestrator", models={"default": haiku, "opus": haiku, "haiku": haiku},
                   policymaker_triggers={"every_iterations": 1, "no_progress": None},
-                  policymaker_session={"model": HAIKU, "effort": "low", "max_turns": MAX_TURNS, "timeout_minutes": MINUTES})
+                  policymaker_session={"model": "haiku", "effort": "low", "max_turns": MAX_TURNS, "timeout_minutes": MINUTES})
     params["ceilings"] = dict(params.get("ceilings") or {}, iteration_minutes=ITERATION_MINUTES)
     write_yaml(work / "policy/params.yml", params)
     config = c.load_yaml(work / "engine.yml")
     config["cli_version"] = CLI_VERSION
     config["gate"] = {"kind": "script", "command": "python3 policy/evaluator/gate.py"}
-    config["policymaker_session_ceilings"] = {"models": [HAIKU], "efforts": ["low"], "max_turns": MAX_TURNS, "timeout_minutes": MINUTES}
     config["cadence"] = {"min_interval_minutes": None, "daily_iterations": args.iterations} if args.iterations > 1 else {
         "min_interval_minutes": 10 ** 6, "daily_iterations": None}        # exactly N iterations (default one)
     write_yaml(work / "engine.yml", config)

@@ -95,8 +95,8 @@ def tables(f):
     tin, out, cr, cw = (int(f.get(k) or 0) for k in ("tokens_in", "tokens_out", "cache_read", "cache_write"))
     hit = 100.0 * cr / (tin + cr + cw) if tin + cr + cw else 0.0
     peak = f.get("peak_context") or ""             # no stream (the session died before its first call): not measured, not 0
-    return ["| Model | Effort | Turns | Time | Peak context |", "|---|---|---:|---:|---:|",
-            "| %s | %s | %s | %s | %s |" % (f.get("model", ""), f.get("effort", ""), f.get("turns", ""), duration(f.get("agent_s")),
+    return ["| Provider | Model | Effort | Turns | Time | Peak context |", "|---|---|---|---:|---:|---:|",
+            "| %s | %s | %s | %s | %s | %s |" % (f.get("provider") or "–", f.get("model", ""), f.get("effort", ""), f.get("turns", ""), duration(f.get("agent_s")),
                                            "–" if peak in ("", "null") else fmt(peak)),
             "", "| Input | Cache read | Cache write | Output | Cache hit |", "|---:|---:|---:|---:|---:|",   # input: new + cache reads and writes
             "| %s | %s | %s | %s | **%.0f%%** |" % (fmt(tin + cr + cw), fmt(cr), fmt(cw), fmt(out), hit)]

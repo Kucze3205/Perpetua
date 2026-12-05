@@ -48,7 +48,7 @@ class StartChecksPolicyTest(HoldCase):
         self.assertEqual(self.holds(), [])
 
     def test_a_policy_script_that_never_ran_is_github_failing_and_holds_nothing(self):
-        self.hub.tokenless_fault = "no-artifact"
+        self.hub.check_fault = "no-artifact"
         start.start_iteration()
         self.assertEqual(self.holds(), [])
         self.assertIsNone(self.open_iteration())

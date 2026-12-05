@@ -140,6 +140,7 @@ class FakeHub:
         # what the next tokenless job does wrong instead: "no-artifact" (never ran), "no-stdout" (its command never started),
         # "timeout" (no exit code), "failed"
         self.tokenless_fault = None
+        self.check_fault = None             # the same for the policy check's run of `policy/layer-rules.py`
         self.dispatch_refused = False       # GitHub refuses every dispatch (after the engine's retries)
         self.checked = []                   # the purposes of the bundles "Check the results" ran (and left a result of), in order
         self.decided = []                   # the same for "Decide whether the Policymaker runs"
@@ -262,9 +263,12 @@ class FakeHub:
 
     def run_tokenless(self, bundle, timeout_minutes, purpose="command", poll=15):
         """The tokenless job: runs the bundle's `run.sh` in a clean environment and returns the output directory."""
-        self.tokenless.append(sorted(os.listdir(bundle)))
-        self.tokenless_purposes.append(purpose)
-        fault, self.tokenless_fault = self.tokenless_fault, None
+        if "layer-rules.py" in purpose:     # the policy check at every start: its own fault, and not one of the commands under test
+            fault, self.check_fault = self.check_fault, None
+        else:
+            self.tokenless.append(sorted(os.listdir(bundle)))
+            self.tokenless_purposes.append(purpose)
+            fault, self.tokenless_fault = self.tokenless_fault, None
         if fault == "no-artifact":
             return None
         out = tempfile.mkdtemp(prefix="tokenless-out-")

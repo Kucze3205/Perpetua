@@ -17,7 +17,7 @@ owner: ""                        # GitHub login owner requests are assigned to; 
 # Nothing enters the default branch without a verdict "not worse than what is accepted".
 check: ""                        # command run on the rebased candidate first (tests); empty = none
 gate:
-  kind: owner                    # owner: every change waits for the owner's answer; script: `command` decides
+  kind: owner                    # owner: a change waits for the owner (narrowed by owner_gate in policy/params.yml); script: `command` decides
   command: ""                    # script: run from the ACCEPTED tree, never from the candidate; prints a JSON object last:
                                  #   {"verdict": "accepted|rejected|inconclusive", "improved": true, "detail": "..."}
                                  #   env: CANDIDATE_DIR BASELINE_DIR CANDIDATE_SHA BASELINE_SHA CHANGED_FILES_FILE TASK ITERATION

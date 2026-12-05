@@ -31,3 +31,6 @@ policymaker_only_roles: [evaluator, audit]   # tasks of these roles come only fr
 audit_exports_window: 3      # the audit receives the streams of this many iterations before the current one
 stream_retention_iterations: 8   # keep raw session streams for this many iterations (null: GitHub's 90 days)
 startup_token_warning: 100000    # initial documents of any model session; diagnostics never block execution
+owner_gate:                      # only with gate.kind: owner in engine.yml
+  reserved_paths: []             # paths the owner decides (`dir/` or glob); work touching none enters after `check` alone
+                                 # (no check at all when `check` is empty); empty: every change waits for the owner

@@ -80,6 +80,11 @@ tree's definitions are refused, and a merge of a change to `execution/` or `poli
 `policy/params.yml` holds only the engine's knobs, the fields with a default in `common.PARAMS_DEFAULTS` (any key under
 `models`, whose keys are the policy's aliases): a field the engine does not read, such as `context.foo` or the removed
 `limits.merge_conflict_retries`, fails the check; the policy keeps its own knobs in its own files in `policy/`.
+A rule may carry a repair (`policy_check.REPAIRS`, rule to `repair(cwd)` returning fixes `{file, field, value, reason}`):
+`policy_check.fix(tree)` runs the repairs, then the check, and returns the fixes and the reasons still refusing. The
+repair of `unknown_params` deletes only the field's lines (comments and order stay; a section left empty goes too; a field
+in flow style stays and is refused). The engine update runs it as `python3 .github/loop/policy_check.py --fix`, without
+the rules that need the tokenless job (`NEEDS_GITHUB`).
 
 The engine checks the structure of the catalog (valid YAML, role names, one profile per role, no `layer` field, no links,
 no Policymaker profile in a layer) and the shaper: `shaper` in `policy/params.yml` must name a role with an execution

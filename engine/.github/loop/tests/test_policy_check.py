@@ -55,6 +55,65 @@ class UnknownParamsTest(PolicyCheckCase):
             self.with_params("- a\n- b\n")
 
 
+class FixTest(PolicyCheckCase):
+    PARAMS = ("shaper: orchestrator\n"
+              "limits:\n"
+              "  # how many fix rounds\n"
+              "  fix_rounds: 2\n"
+              "  merge_conflict_retries: 3   # gone\n"
+              "  other_cap: 5\n"
+              "# trailing note\n"
+              "cadence:\n"
+              "  old_knob: 1\n")
+
+    def params(self):
+        with open(os.path.join(self.w.loop, "policy", "params.yml"), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_without_fixing_nothing_changes(self):
+        self.with_params(self.PARAMS)
+        self.assertTrue(policy_check.reasons(self.w.loop))
+        self.assertEqual(self.params(), self.PARAMS)
+
+    def test_an_unknown_field_is_removed_and_reported_and_the_rest_of_the_file_is_untouched(self):
+        self.with_params(self.PARAMS)
+        fixes, reasons = policy_check.fix(self.w.loop)
+        self.assertEqual(reasons, [])
+        self.assertEqual([f["field"] for f in fixes], ["limits.merge_conflict_retries", "limits.other_cap", "cadence.old_knob"])
+        self.assertEqual(fixes[0]["value"], 3)
+        self.assertIn("not read by the engine", fixes[0]["reason"])
+        self.assertEqual(fixes[0]["file"], "policy/params.yml")
+        self.assertEqual(self.params(), "shaper: orchestrator\nlimits:\n  # how many fix rounds\n  fix_rounds: 2\n# trailing note\n")
+
+    def test_a_section_left_empty_goes_with_its_last_field(self):
+        self.with_params("shaper: orchestrator\ncontext:\n  foo: 1\nlimits:\n  fix_rounds: 2\n")
+        fixes, reasons = policy_check.fix(self.w.loop)
+        self.assertEqual((reasons, [f["field"] for f in fixes]), ([], ["context.foo"]))
+        self.assertEqual(self.params(), "shaper: orchestrator\nlimits:\n  fix_rounds: 2\n")
+
+    def test_a_refusal_no_rule_can_repair_stays_and_is_returned(self):
+        self.with_params("shaper: absent\nnew_knob: 1\n")
+        fixes, reasons = policy_check.fix(self.w.loop)
+        self.assertEqual([f["field"] for f in fixes], ["new_knob"])
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("shaper `absent`", reasons[0])
+        self.assertEqual(self.params(), "shaper: absent\n")
+
+    def test_a_field_written_in_flow_style_is_left_for_the_owner(self):
+        self.with_params("shaper: orchestrator\nlimits: {fix_rounds: 2, extra: 1}\n")
+        fixes, reasons = policy_check.fix(self.w.loop)
+        self.assertEqual(fixes, [])
+        self.assertIn("`limits.extra`", reasons[0])
+
+    def test_a_rule_can_bring_its_own_repair(self):
+        calls = []
+        rule = lambda cwd, activation: ["boom"]
+        with mock.patch.object(policy_check, "RULES", [rule]), mock.patch.dict(
+                policy_check.REPAIRS, {rule: lambda cwd: calls.append(cwd) or [{"field": "x"}]}):
+            fixes, reasons = policy_check.fix(self.w.loop)
+        self.assertEqual((calls, fixes, reasons), ([self.w.loop], [{"field": "x"}], ["boom"]))
+
+
 class RulesTest(PolicyCheckCase):
     def test_the_shaper_and_layer_rules_are_part_of_the_check(self):
         self.assertIn("shaper `absent` has no execution profile",

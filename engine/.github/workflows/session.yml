@@ -1,10 +1,12 @@
 # One session of the loop. Single input: the issue number. Role, model alias (provider + model) and limits come from
 # the issue's labels, the role's profile and policy/params.yml. Started only by the engine (`launch` in common.py), never by hand.
 #
-# Six jobs (ADR-0006): "Prepare the session" (GitHub token) puts everything the agent needs in a bundle; "Prepare the
+# Seven jobs (ADR-0006): "Prepare the session" (GitHub token) puts everything the agent needs in a bundle; "Prepare the
 # session inputs (policy scripts)" (`permissions: {}`, no secret, no checkout) runs the loop's policy scripts on it and
-# checks what they print; `session` (`permissions: {}`, only the Claude token and the secrets the owner consented to) runs
-# the agent on the result and packs what it left; "Prepare the checks" (GitHub token) imports the candidate, rebases it
+# checks what they print; `session` (`permissions: {}`, only the credential of the session's provider and the secrets the
+# owner consented to) checks that credential, runs the agent on the result and packs what it left; after an agent that
+# ended with an error, "Check the usage limit" (`permissions: {}`, only that credential, a fresh runner) asks the provider
+# whether its usage limit stopped the session; "Prepare the checks" (GitHub token) imports the candidate, rebases it
 # on main and bundles the checks of its results; "Check the results" (`permissions: {}`, no secret, no checkout) runs them
 # (`## Verification`, layer and graph rules, `check`, the change gate from the accepted tree) and says what they printed
 # only in its job outputs; "Take in results" (GitHub token, a fresh runner) takes the session's files in as data (links,
@@ -83,13 +85,6 @@ jobs:
         working-directory: loop
         run: |
           if python3 .github/loop/loop.py check-autopilot; then echo go=true >> "$GITHUB_OUTPUT"; else echo go=false >> "$GITHUB_OUTPUT"; fi
-      # a dead credential ends the job before the agent stands up
-      - name: Check LLM provider credentials
-        if: steps.autopilot.outputs.go == 'true'
-        working-directory: loop
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: python3 .github/loop/loop.py check-credentials
       - name: Load session settings
         id: settings
         if: steps.autopilot.outputs.go == 'true'
@@ -219,6 +214,10 @@ jobs:
     permissions: {}
     # job_timeout = agent + gate + 30 min < 360: the 6 h limit kills a job as FAILED and the epilogue must fit
     timeout-minutes: ${{ fromJSON(needs.prep.outputs.job_timeout) }}
+    # from steps that end before the agent's starts, or only decide whether "Check the usage limit" runs
+    outputs:
+      credential: ${{ steps.credential.outputs.code }}
+      exit: ${{ steps.ended.outputs.exit }}
     env:
       ISSUE: ${{ inputs.issue }}
       KIND: ${{ needs.prep.outputs.kind }}
@@ -257,24 +256,44 @@ jobs:
           tar -xzf "$RUNNER_TEMP/ship/work.tar.gz" -C "$GITHUB_WORKSPACE"
           tar -xzf "$RUNNER_TEMP/policy-results/session.tar.gz" -C "$WORK/.session"
           [ ! -f "$RUNNER_TEMP/policy-results/prompt.md" ] || cp "$RUNNER_TEMP/policy-results/prompt.md" "$RUNNER_TEMP/trusted/prompt.md"
-      # the session provider's CLI (`session_provider.py`): its name comes from the engine's output, not from this file; a
-      # script session needs no agent tool
-      - name: Install ${{ needs.prep.outputs.tool }} ${{ needs.prep.outputs.tool_version }}
+      # The session provider (`session_provider.py`): its name comes from the engine's output, not from this file; a script
+      # session needs no agent tool. Its credential reaches only the steps of its own sessions that need it: this check,
+      # before any code of the loop or the agent has run on this machine (a dead one is an outage, "Take in results" opens
+      # it), the session and "Check the usage limit". A provider the owner added wires its secret on the same three steps:
+      #   NAME: ${{ needs.prep.outputs.provider == 'PROVIDER' && secrets.NAME || '' }}
+      - name: Check the ${{ needs.prep.outputs.tool }} credential
+        id: credential
         if: needs.prep.outputs.kind == 'agent'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prep.outputs.provider == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+        run: |
+          code=$(bash "$RUNNER_TEMP/trusted/provider.sh" credential)
+          echo "credential check: HTTP $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          case "$code" in 401|403) echo dead=true >> "$GITHUB_OUTPUT" ;; esac
+      - name: Install ${{ needs.prep.outputs.tool }} ${{ needs.prep.outputs.tool_version }}
+        if: needs.prep.outputs.kind == 'agent' && steps.credential.outputs.dead != 'true'
         env:
           TOOL_VERSION: ${{ needs.prep.outputs.tool_version }}
         run: bash "$RUNNER_TEMP/trusted/provider.sh" install "$TOOL_VERSION"
       - name: Prepare the machine
+        if: steps.credential.outputs.dead != 'true'
         working-directory: work
         run: bash "$RUNNER_TEMP/trusted/prepare.sh"
       - name: ${{ needs.prep.outputs.kind == 'agent' && format('Run LLM session ({0}, {1})', needs.prep.outputs.model, needs.prep.outputs.effort) || format('Run script session ({0})', needs.prep.outputs.role) }}
+        if: steps.credential.outputs.dead != 'true'
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prep.outputs.kind == 'agent' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prep.outputs.provider == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           # The pool: every secret the loop may ever hand to a session, one line each, gated on the name in the
           # owner's consent for this task (`session-settings` outputs `|NAME|…`). The owner owns this file;
           # `session-settings` refuses a consented name that has no line here (`secret-missing`).
           #   NAME: ${{ contains(needs.prep.outputs.secrets, '|NAME|') && secrets.NAME || '' }}
         run: bash "$RUNNER_TEMP/trusted/agent.sh"
+      # the agent's exit code is the session's data: it only decides whether the engine asks the provider about its limit
+      - name: Note how the agent ended
+        id: ended
+        if: always()
+        run: echo "exit=$(cat "$RUNNER_TEMP/agent-exit" 2>/dev/null)" >> "$GITHUB_OUTPUT"
       # Opt-in capture for the E2E test (repo variable E2E_CAPTURE=on, off by default): everything the session saw and
       # left, for later analysis. It holds the session's inputs, so a real loop leaves it off. Only `find` and `stat`
       # look at the agent's checkout: no git command, no hook of the agent's can run here. "Take in results" stores it.
@@ -287,7 +306,7 @@ jobs:
           find "$WORK" -path "$WORK/.git" -prune -o -path "$WORK/.session" -prune -o -type f -newer session-start -printf '%s %p\n' > capture/work-new-files.txt || true
           { uname -a; lsb_release -d || true; nproc; free -m; df -h "$WORK"; bash trusted/provider.sh version || true; } > capture/machine.txt 2>&1 || true
           env | grep -E '^(GITHUB_(RUN|JOB|WORKFLOW|EVENT|REF|SHA|ACTOR)|RUNNER_|ImageOS|ImageVersion)' | sort > capture/env.txt || true
-          present=(); for f in trusted capture stream.ndjson agent-exit agent-start agent-end *-stderr.txt *-execution-output.json script-output.txt secret-missing; do [ -e "$f" ] && present+=("$f"); done
+          present=(); for f in trusted capture stream.ndjson agent-exit agent-start agent-end *-stderr.txt *-execution-output.json provider-result.json script-output.txt secret-missing; do [ -e "$f" ] && present+=("$f"); done
           tar -czf capture.tgz "${present[@]}" -C "$WORK" .session || true
       - name: Upload the raw stream
         uses: actions/upload-artifact@v7
@@ -309,6 +328,45 @@ jobs:
           name: results
           path: ${{ runner.temp }}/results
           if-no-files-found: ignore
+
+  limit:
+    name: Check the usage limit
+    needs: [prep, session]
+    if: always() && needs.session.result == 'success' && needs.prep.outputs.kind == 'agent' && needs.session.outputs.exit != '' && needs.session.outputs.exit != '0'
+    runs-on: ubuntu-latest
+    # No GitHub permission, no checkout and no machine the agent ran on: only the provider's credential and its own check of
+    # the limit, from the pinned session inputs. A session's word for a limit is data: only this check parks it and sets the
+    # clock ("Take in results" reads it from the outputs).
+    permissions: {}
+    timeout-minutes: 10
+    outputs:
+      limited: ${{ steps.check.outputs.limited }}
+      reset: ${{ steps.check.outputs.reset }}
+    steps:
+      - name: Download the session inputs
+        uses: actions/download-artifact@v7
+        with:
+          name: staged
+          path: ${{ runner.temp }}/ship
+      - name: Check the download against its digest
+        env:
+          STAGED: ${{ needs.prep.outputs.staged }}
+        run: |
+          pinned() {
+            [ "$(cd "$1" && shopt -s dotglob && LC_ALL=C sha256sum -- * | sha256sum | cut -d' ' -f1)" = "$2" ] || { echo "::error::$1 is not the artifact the earlier job pinned"; exit 1; }
+          }
+          pinned "$RUNNER_TEMP/ship" "$STAGED"
+      - name: Unpack the session inputs
+        run: tar -xzf "$RUNNER_TEMP/ship/trusted.tar.gz" -C "$RUNNER_TEMP"
+      - name: Ask ${{ needs.prep.outputs.tool }} about its usage limit
+        id: check
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.prep.outputs.provider == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+        run: |
+          read -r limited reset < <(bash "$RUNNER_TEMP/trusted/provider.sh" limit) || true
+          echo "usage limit: ${limited:-false} ${reset:-}"
+          echo "limited=${limited:-false}" >> "$GITHUB_OUTPUT"
+          echo "reset=${reset:-}" >> "$GITHUB_OUTPUT"
 
   checks_prep:
     name: Prepare the checks
@@ -391,7 +449,7 @@ jobs:
 
   epilogue:
     name: Take in results
-    needs: [prep, policy, session, checks_prep, checks]
+    needs: [prep, policy, session, limit, checks_prep, checks]
     if: always() && needs.prep.outputs.go == 'true' && needs.prep.result == 'success'
     runs-on: ubuntu-latest
     outputs:
@@ -443,8 +501,10 @@ jobs:
         working-directory: loop
         env:
           GH_TOKEN: ${{ github.token }}
-          # the engine's own check confirms a usage limit a session reports
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # the session job's check of the provider's credential, and the engine's own check of a usage limit the session reports
+          CREDENTIAL: ${{ needs.session.outputs.credential }}
+          LIMITED: ${{ needs.limit.outputs.limited }}
+          LIMIT_RESET: ${{ needs.limit.outputs.reset }}
           POLICY_OK: ${{ needs.policy.outputs.ok }}
           POLICY_ERROR: ${{ needs.policy.outputs.error }}
           POLICY_DIGEST: ${{ needs.policy.outputs.digest }}

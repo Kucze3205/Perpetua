@@ -55,7 +55,7 @@ runs from the accepted tree with the full candidate and baseline required by ADR
 There is no sandbox around a session. The boundary is the machine
 (ADR-0006): the agent, its scripts and the
 candidate commands run in the `session` job, which has no GitHub permissions and never shares a machine with the GitHub
-token. The Claude token and the secrets the owner approved for the task are readable by the session; the response to a
+token. The credential of its session provider and the secrets the owner approved for the task are readable by the session; the response to a
 leak is revoking them.
 
 What the engine still owns is the tool allowlist. `--tools` limits the available builtins independently of permission
@@ -110,12 +110,11 @@ when updating a loop.
 
 ## Session lifecycle and outputs
 
-`session.yml` (displayed as *Session*) runs six jobs, and *Iteration start* when the session's end starts an iteration.
-Every job, step and command has a name that says what it does; the job ids (`prep`, `policy`, `session`, `checks_prep`,
-`checks`, `epilogue`, `start`) stay the same.
+`session.yml` (displayed as *Session*) runs seven jobs, and *Iteration start* when the session's end starts an iteration.
+Every job, step and command has a name that says what it does; the job ids (`prep`, `policy`, `session`, `limit`,
+`checks_prep`, `checks`, `epilogue`, `start`) stay the same.
 
-- `prep`, *Prepare the session* (GitHub token): checks AUTOPILOT and the LLM provider credentials
-  (`check-autopilot`, `check-credentials`), loads the session settings (`session-settings`), checks out the engine and
+- `prep`, *Prepare the session* (GitHub token, no provider credential): checks AUTOPILOT (`check-autopilot`), loads the session settings (`session-settings`), checks out the engine and
   the worker tree, stages the session (`stage-inputs`) and ships it as an artifact. The executor baseline (which the
   session never receives) and the policy bundle (the engine code, `policy/` and the facts for the policy scripts) go in
   artifacts of their own. All three are pinned by a digest in job outputs.
@@ -126,9 +125,16 @@ Every job, step and command has a name that says what it does; the job ids (`pre
   Bad results: `session` does not start, and `take-results` fails the iteration and rolls policy back. A job that left no
   verdict, or results that did not arrive as pinned, is GitHub's failure: the session is parked and tried again 5, then
   30 minutes on (the third time is an outage), and the iteration goes on.
-- `session`, *Run the session* (`permissions: {}`; only the Claude token and the secrets the owner consented to): checks
-  its downloads against the digests, unpacks the staged bundle and the policy script results, installs the agent tool (named from the engine's output, for agent sessions only), runs the policy's `prepare.sh` and the role, and packs the results: status files, the working tree
+- `session`, *Run the session* (`permissions: {}`; only the credential of the session's provider and the secrets the owner
+  consented to): checks its downloads against the digests, unpacks the staged bundle and the policy script results, checks
+  the provider's credential (*Check the <tool> credential*, before any code of the loop or the agent has run on the
+  machine; its HTTP status goes to the job output `credential`, and a dead or revoked one starts neither `prepare.sh` nor
+  the agent), installs the agent tool (named from the engine's output, for agent sessions only), runs the policy's `prepare.sh` and the role, and packs the results: status files, the working tree
   (`work.tar`) and the session's commits (`commits.bundle`). The agent's code never runs next to the GitHub token.
+- `limit`, *Check the usage limit* (`permissions: {}`, no checkout, a fresh runner, only the provider's credential; only
+  after an agent that ended with a non-zero exit code): checks the staged bundle against its digest and runs the
+  provider's own check of its usage limit (`provider.sh limit`); whether the limit stopped the session and when it resets
+  go only to its job outputs.
 - `checks_prep`, *Prepare the checks* (GitHub token; only when the session job succeeded): `prepare-checks`
   (`candidate_checks.py`) takes the results in as *Take in results* does, imports the candidate (the same commit: *Take in results*
   keeps the commit on `task/N` that holds the same tree on the same parent), and walks the code *Take in results* is about to walk with every bundle recorded instead of
@@ -145,7 +151,9 @@ Every job, step and command has a name that says what it does; the job ids (`pre
   oversized file; links and hard links that stay are unpacked unfollowed and refused by the admission below. It checks
   the baseline against the staged digest, reads the commits from the bundle (kept under `refs/session/<issue>/`, never
   merged; it never fetches from the session's repository) and finalizes. Before that it takes in the policy scripts'
-  verdict and notes the startup budget they measured (the incident and the comment need the token). Wherever it would
+  verdict and notes the startup budget they measured (the incident and the comment need the token). A dead or revoked
+  provider credential (the session job's output `credential`) parks the session, opens an outage that names the provider
+  and turns the run red; the watchdog resumes the session once the owner has closed the outage. Wherever it would
   send a bundle to a Tokenless run, the result of *Check the results* for the same bundle (same digest: same trees,
   baseline and command) stands in (`check_results.accept`, `run_bundle`); anything else (main moved, a bundle nobody
   planned, outputs that do not validate) runs in a Tokenless run, as before. The rebase is reproducible (committer date of
@@ -162,7 +170,8 @@ Any job of a run can upload artifacts, so every artifact a job relies on is pinn
 the outputs of the job that made it (`artifact_pin.py`, ADR-0006).
 
 Status files (start, end, exit code, turns, tokens) are trusted as data. A usage limit that parks the loop is not: the
-epilogue parks only when the session provider's own probe (`probe_limit`) confirms it, and the probe sets the clock.
+epilogue parks only when the session provider's own check in *Check the usage limit* confirms it, and that check sets
+the clock.
 Both layers publish final file bytes against their staged baseline as described above; the engine does not read worker
 commits or execute worker Git.
 
@@ -192,8 +201,9 @@ both.
 
 A provider gives the engine:
 
-- a credential probe (`probe`): before a session starts (*Check LLM provider credentials*) and on every watchdog run; a
-  dead or revoked credential opens an outage that names the provider (`dead_credential`);
+- a credential check (`provider.sh credential`): in the session job before the agent starts; a dead or revoked credential
+  opens an outage that names the provider (`dead_credential`). The default provider's `probe` also runs on every
+  watchdog run;
 - its CLI on the session's machine: `provider.sh install VERSION` (the step *Install <tool> <version>*, names from
   `TOOL` and `tool_version`);
 - the session (`provider.sh run`, called by `agent.sh`): the model, effort, turn and time limits, prompt and engine
@@ -203,10 +213,32 @@ A provider gives the engine:
   usage limit and when that resets, token usage (turns, tokens in and out, cache reads and writes, per model), and how
   much of the provider's 5-hour and 7-day limit was used when it ended, or none measured (the iteration record keeps one
   such snapshot per pass of a session, an explicit `"measured": false` where there was none);
-- its own check of a limit the session claims (`probe_limit`), which alone parks the loop and sets the clock.
+- its own check of a limit the session claims (`provider.sh limit`, in *Check the usage limit*), which alone parks the
+  loop and sets the clock.
 
 `session_provider.py` lists the exact names. The staged `settings.json`, `mcp.json` and `tools` are in Claude Code's
 format; the Session timeline uses the event shape of `claude --output-format stream-json`.
+
+### Adding a provider
+
+Only the owner adds a provider, in the engine zone; the Policymaker only picks one through a model alias. To add one:
+
+1. Write its two halves beside the engine's code in `.github/loop/`: `<name>_provider.py` and its shell half (the
+   interface is in `session_provider.py`; `claude_provider.py` and `claude_provider.sh` are the worked example) and
+   add the module to `PROVIDERS` in `session_provider.py`.
+2. Store its credential as a repository secret and wire it in `.github/workflows/session.yml` on the three steps that
+   carry `CLAUDE_CODE_OAUTH_TOKEN` (*Check the <tool> credential*, the session step, *Ask <tool> about its usage limit*),
+   gated on the provider: `NAME: ${{ needs.prep.outputs.provider == '<name>' && secrets.NAME || '' }}`. It reaches no
+   other session and no job that holds the GitHub token; an engine update rewrites `session.yml`, so wire it again after one.
+3. Name it in an alias under `models` in `policy/params.yml` (`fast: {provider: <name>, model: <model id>}`).
+
+`run` has to give the engine what a Claude session gives it, so that the owner and the Policymaker see no difference:
+the agent's report in `.session/report.md`, the Session timeline live in the log and in `stream.ndjson`, and a `result`
+with the cause, the usage limit and its reset, and the token usage. What the session's `result` does not report
+(`limits`, `peak_context`, per-model tokens) stays unmeasured, never zero. Whether the session after a limit waits for
+the reset or goes to another provider is the loop's policy (its aliases); the engine parks a session and resumes it on
+the same provider. `tests/example_provider.py` and `tests/example_provider.sh` are a whole provider with a scripted CLI;
+`tests/test_owner_provider.py` runs sessions on it from start to end.
 
 ## Model transports
 

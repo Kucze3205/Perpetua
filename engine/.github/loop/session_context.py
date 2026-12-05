@@ -51,13 +51,20 @@ def settle(bundle, state_facts, directory):
     out = policy_script.run(bundle, "session-state.py", state_facts, max_bytes=STATE_BYTES)
     if out is None:
         return []
-    files, loop_state = out.get("files"), out.get("loop_state")
-    if (not isinstance(files, dict) or len(files) > MAX_FILES or not (loop_state is None or isinstance(loop_state, dict))
-            or any(not isinstance(k, str) or not isinstance(v, str) or not SAFE.fullmatch(k) or ".." in k.split("/")
-                   for k, v in files.items())):
-        raise policy_script.PolicyScriptError("policy/session-state.py: `files` must map history/ paths to text and `loop_state` be an object or null")
+    files, loop_state = accepted(out)
     for path, text in files.items():
         write(directory, path, text)
     if loop_state is not None:
         write(directory, "loop-state.json", loop_state)
     return list(files) + (["loop-state.json"] if loop_state is not None else [])
+
+
+def accepted(out):
+    """(files, loop_state) of what `policy/session-state.py` printed (`out`); anything else raises PolicyScriptError. The
+    policy check (`policy_check`) applies the same rule."""
+    files, loop_state = out.get("files"), out.get("loop_state")
+    if (not isinstance(files, dict) or len(files) > MAX_FILES or not (loop_state is None or isinstance(loop_state, dict))
+            or any(not isinstance(k, str) or not isinstance(v, str) or not SAFE.fullmatch(k) or ".." in k.split("/")
+                   for k, v in files.items())):
+        raise policy_script.PolicyScriptError("policy/session-state.py: `files` must map history/ paths to text and `loop_state` be an object or null")
+    return files, loop_state

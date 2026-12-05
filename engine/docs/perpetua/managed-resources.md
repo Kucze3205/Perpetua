@@ -93,6 +93,15 @@ applies from the next change. Invalid output is not an error list: it fails the 
 Likewise `policy/graph-rules.py`, when present, adds task-graph rules: facts `{tasks, ordered, taken, roles}`, answer
 `{"errors": [...]}`. It runs only for a graph the engine accepted, so policy can refuse more and never less.
 
+The check also runs the tree's own policy scripts (`policymaker-trigger.py`, `session-state.py`, `session-startup.py`,
+`graph-rules.py`, a changed `layer-rules.py`) and a script shaper's command on facts the engine builds for a loop that has
+closed no iteration, as the engine runs them (no token, the same time and output limits), and refuses an output the run
+of an iteration would refuse, by the same rule (`iteration_start.trigger_reason`, `session_context.accepted`,
+`session_startup.accepted`, `iteration.policy_errors`, `iteration.validate_tasks` for the shaper's `.session/tasks.json`).
+It checks that the engine runs what the policy holds, not what it decides: a script that fails only on real data still
+fails the iteration that runs it. While "Prepare the checks" plans, the scripts are recorded and their stand-in output
+is no reason.
+
 ## Layered activation and recovery
 
 A layered revision has a `layered-v1:` identity over both managed roots and the

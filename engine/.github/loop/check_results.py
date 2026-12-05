@@ -98,6 +98,11 @@ def planning(root):
         _plan[:] = []
 
 
+def planned():
+    """True while bundles are recorded instead of run: what they "printed" (PASSED) only stands in for a result."""
+    return bool(_plan)
+
+
 def ship(plan, out):
     """What `planning` recorded and the engine's code that runs it (`run`), as one artifact in `out`: `checks.tar.gz`, pinned
     by digest (`artifact_pin`). Job outputs: `count` (bundles), `minutes` (the time limit of the job that runs them),

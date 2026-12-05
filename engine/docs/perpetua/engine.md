@@ -42,7 +42,7 @@ review/reconfiguration by repeating setup is not implemented.
 ## Parameters of policy
 
 `policy/params.yml` holds the values the Policymaker tunes, each below a kernel hard cap (a higher value is clamped):
-`limits.fix_rounds` (cap 5), `limits.successor_generations` (5), `limits.merge_conflict_retries` (5) and
+`limits.fix_rounds` (cap 5), `limits.successor_generations` (5) and
 `limits.backoff_hours` (up to 6 steps of 72 h). It also holds the defaults of `policymaker_only_roles`,
 `audit_exports_window` (cap 20), `stream_retention_iterations` and `startup_token_warning`.
 

@@ -115,16 +115,7 @@ def finalize(n, work):
     elif status == "done" and sha:
         r = merge.merge_branch(n, role, i)
         upd["gate_s"] = r["gate_s"] or None
-        if r["result"] == "conflict":
-            kk = int(f.get("conflicts", 0)) + 1
-            upd["conflicts"] = kk
-            if kk < c.limits()["merge_conflict_retries"]:
-                c.update_report(n, dict(upd, status="partial"), "Rebase on the default branch: conflict (attempt %s)." % kk)
-                c.edit_labels(n, add=["conflict"])
-                c.launch(n)
-                return
-            status, prose = "crashed", "Rebase conflict %s times in a row." % kk
-        elif r["result"] == "awaiting-owner":
+        if r["result"] == "awaiting-owner":
             pending = "pending-owner"
             req = requests.open_request("merge-acceptance", "Accept the change of task #%s: %s" % (n, i["title"]),
                                   "Task #%s finished; its branch `task/%s` (%s) is ready to enter the main line.\nFiles: %s" % (

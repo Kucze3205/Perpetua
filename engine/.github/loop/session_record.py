@@ -31,6 +31,16 @@ def session_summary(x, streams=()):
             **({"stream": s} if (s := "stream-%s-%s" % (tag(c.iteration_of(names) or 0), x["number"])) in streams else {})}
 
 
+def index_line(r):
+    """One iteration of the index the Policymaker reads: the record's headline, and the annotation of a routine merge."""
+    o = r.get("outcome", {})
+    return {"n": r["iteration"], "status": r["status"],
+            "verdict": (o.get("verdict") or {}).get("value"), "improved": (o.get("verdict") or {}).get("improved", False),
+            "annotation": next((s["annotation"] for s in o.get("sessions", []) if s.get("annotation")), None),
+            "tasks": len(r.get("tasks", [])), "wall_s": o.get("wall_s"), "tokens": o.get("tokens"),
+            "orders_refused": (r.get("policy") or {}).get("orders_refused")}
+
+
 def cache_read_share(tokens):
     """Which part of the context tokens came from the prompt cache; None when there were none."""
     total = tokens["in"] + tokens["cache_read"] + tokens["cache_write"]

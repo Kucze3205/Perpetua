@@ -11,6 +11,7 @@ import os
 import common as c
 import iteration as it
 import managed_resources as resources
+import model_alias
 
 
 def unknown_params(cwd, activation):
@@ -47,7 +48,19 @@ def layer_rules(cwd, activation):
     return it.policy_errors("layer-rules.py", resources.layer_facts(cwd, activation))
 
 
-RULES = [unknown_params, shaper, layer_rules]
+def model_aliases(cwd, activation):
+    """Every model alias a role names that is no provider + model pair of a provider this loop has: the profile of each
+    agent role of `cwd` (`default` when it names none) and the Policymaker's session. The same test as at a session's
+    start, so what the merge accepts starts."""
+    own = c.load_yaml(os.path.join(cwd, resources.PARAMS))
+    params = c.merged(c.PARAMS, own)
+    models = own["models"] if isinstance(own.get("models"), dict) else {}      # the policy's aliases replace the engine's
+    named = [("policymaker_session.model", params["policymaker_session"].get("model") or "default")]
+    named += [("role `%s`" % role, p.get("model") or "default") for role, p in resources.role_profiles(cwd).items() if p.get("agent") is not False]
+    return ["%s: %s" % (where, r) for where, alias in named for r in [model_alias.refusal(alias, models)] if r]
+
+
+RULES = [unknown_params, shaper, layer_rules, model_aliases]
 
 
 def reasons(cwd=".", activation=False):

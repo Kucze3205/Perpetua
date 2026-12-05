@@ -140,7 +140,7 @@ class EpilogueTest(SessionCase):
         self.w.session(n, files={"src/a.txt": "A"})
         f = self.hub.report(n)
         self.assertEqual((f["tokens_in"], f["tokens_out"], f["cache_read"], f["cache_write"], f["turns"]), ("100", "50", "10", "5", "7"))
-        self.assertEqual((f["model"], f["effort"], f["branch"], f["iteration"]), ("m1", "high", "task/%s" % n, "1"))
+        self.assertEqual((f["provider"], f["model"], f["effort"], f["branch"], f["iteration"]), ("claude", "m1", "high", "task/%s" % n, "1"))
         self.assertTrue(25 <= int(f["agent_s"]) <= 35)
         self.assertTrue(int(f["total_s"]) >= 45)
         self.assertEqual(json.loads(f["models"])["m1"]["out"], 50)

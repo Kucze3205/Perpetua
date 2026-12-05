@@ -55,15 +55,15 @@ class LoopStatusTest(Flow):
 
     def test_a_role_shows_everything_the_model_read_as_its_input(self):
         tokens = {"in": 10, "out": 1363, "cache_read": 56507, "cache_write": 9329}      # worker #367, iteration 18
-        row = status.role_row({"role": "worker", "issue": 367, "model": "claude-haiku-5-5", "effort": "low", "tokens": tokens})
-        self.assertEqual(row, "| worker #367 | haiku-5-5 | low | 65.8k | 56.5k | 9.3k | 1.4k | 86% |")
-        self.assertIn("| Role | Model | Effort | Input | Cache read | Cache write | Output | Cache hit |", status.roles([{"role": "worker", "issue": 1,
+        row = status.role_row({"role": "worker", "issue": 367, "provider": "claude", "model": "claude-haiku-5-5", "effort": "low", "tokens": tokens})
+        self.assertEqual(row, "| worker #367 | claude | haiku-5-5 | low | 65.8k | 56.5k | 9.3k | 1.4k | 86% |")
+        self.assertIn("| Role | Provider | Model | Effort | Input | Cache read | Cache write | Output | Cache hit |", status.roles([{"role": "worker", "issue": 1,
                       "tokens": dict(tokens, **{"in": 0, "out": 0, "cache_read": 0, "cache_write": 0})}]))
 
     def test_the_policymaker_row_splits_input_into_cache_read_and_write(self):
         tokens = {"in": 10, "out": 2866, "cache_read": 94010, "cache_write": 8390}      # policymaker #386, iteration 20
-        row = status.role_row({"role": "policymaker", "issue": 386, "model": "claude-haiku-5-5", "effort": "low", "tokens": tokens})
-        self.assertEqual(row, "| policymaker #386 | haiku-5-5 | low | 102.4k | 94.0k | 8.4k | 2.9k | 92% |")
+        row = status.role_row({"role": "policymaker", "issue": 386, "provider": "claude", "model": "claude-haiku-5-5", "effort": "low", "tokens": tokens})
+        self.assertEqual(row, "| policymaker #386 | claude | haiku-5-5 | low | 102.4k | 94.0k | 8.4k | 2.9k | 92% |")
 
     def test_an_unchanged_loop_does_not_edit_the_issue(self):
         start.start_iteration()

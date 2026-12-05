@@ -164,8 +164,8 @@ The [session protocol](../../.github/loop/session-protocol.md) defines input/out
 files, statuses and report field ownership. Agent and script roles use the same
 file interfaces; scripts launch no model and consume no instruction tokens.
 `timeout` and `--max-turns` enforce time and turn ceilings. Tokens are recorded,
-not budgeted; the engine has no money limit. Policymaker tuning in
-`policy/params.yml` also respects owner ceilings in `engine.yml`.
+not budgeted; the engine has no money limit. The Policymaker sets its own model,
+effort, turns and time in `policy/params.yml`; the job's limit bounds them.
 
 ## Session providers
 
@@ -175,6 +175,14 @@ after the reset (ADR-0008). `session_provider.py` is the one place the engine me
 `agent.sh`, the watchdog and the epilogue reach the CLI only through it. Claude (`claude_provider.py`, its shell half
 `claude_provider.sh`) is the only provider in the box. Only the owner adds a provider: its code in the engine and its
 credential as a repository secret, outside the Policymaker's reach.
+
+A session's provider and model come from one model alias: a name under `models` in `policy/params.yml` for a provider +
+model pair (`fable: {provider: claude, model: claude-fable-5-2}`). An execution role names its alias in its profile
+(`model`; none: `default`), a task's `model:<alias>` label goes before it, and the Policymaker names its alias in
+`policymaker_session.model`. `engine.yml` holds no model. The session starts on that pair (`model_alias.resolve`); an
+alias the policy does not have, or one naming a provider the loop does not have, does not start the session (`blocked`,
+cause `start:model-alias`). The session report records `provider` and `model`; Loop status and the Session summary show
+both.
 
 A provider gives the engine:
 

@@ -36,15 +36,11 @@ large_file_bytes: 5000000        # bigger files go to `.session/artifacts/` (rel
 limits:
   tools: [Read, Grep, Glob, Write, Edit, Skill, "Bash(git:*)", "Bash(python3:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(mkdir:*)"]
 
-# --- the Policymaker's fixed permissions and owner ceilings -------------------------------------------------------
+# --- the Policymaker's fixed permissions ---------------------------------------------------------------------------
+# Its model, effort, turns and time are its own (`policymaker_session` in policy/params.yml); the job's limit bounds them.
 policymaker:
   tools: [Read, Grep, Glob, Write, Edit, Skill, "Bash(git:*)", "Bash(python3:*)"]
   write: ["execution/", "policy/"]
-policymaker_session_ceilings:          # policy/params.yml can tune sessions only within these owner-approved bounds
-  models: [claude-opus-5-5, claude-sonnet-5-5]
-  efforts: [low, medium, high]
-  max_turns: 150
-  timeout_minutes: 90
 
 # --- parameters of the setup (null = off) ------------------------------------------------------------------------
 params:

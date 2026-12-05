@@ -24,6 +24,10 @@ class SessionCacheReadPerTurnTest(SessionCase):
         self.assertIn("cache_read_per_turn", s)
         self.assertIsNone(s["cache_read_per_turn"])
 
+    def test_the_record_names_the_provider_beside_the_model(self):
+        s = self.summary(provider="claude", model="claude-fable-5-2")
+        self.assertEqual((s["provider"], s["model"]), ("claude", "claude-fable-5-2"))
+
 
 class IterationCacheReadPerTurnTest(unittest.TestCase):
     def test_is_the_sum_of_cache_reads_over_the_sum_of_turns(self):

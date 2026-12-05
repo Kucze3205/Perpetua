@@ -18,6 +18,7 @@ class ResolveTest(SessionCase):
         session_start.resolve(n)
         o = self.outputs()
         self.assertEqual((o["kind"], o["role"], o["model"], o["effort"], o["start"]), ("agent", "worker", "claude-opus-5-5", "high", "main"))
+        self.assertEqual(o["provider"], "claude")
         self.assertEqual((o["agent_timeout"], o["max_turns"], o["job_timeout"]), ("30", "20", "180"))     # + 120 gate + 30 epilogue
         self.assertEqual(o["tools"], "Read,Grep,Glob,Write,Edit,Skill")
         self.assertEqual((o["consented"], o["iteration"]), ("false", "0001"))
@@ -38,7 +39,38 @@ class ResolveTest(SessionCase):
         n = self.hub.create_issue("P", "b", labels=["role:policymaker", "loop:iteration 1"])
         session_start.resolve(n)
         o = self.outputs()
-        self.assertEqual((o["model"], o["effort"], o["max_turns"]), ("claude-opus-5-5", "high", "150"))
+        self.assertEqual((o["provider"], o["model"], o["effort"], o["max_turns"]), ("claude", "claude-opus-5-5", "high", "150"))
+
+    def params(self, policymaker, aliases=""):
+        """The test policy params with more `aliases` (YAML lines) and the Policymaker's session tuning."""
+        text = fakes.POLICY_PARAMS.replace("models:\n", "models:\n" + aliases) + "policymaker_session: " + policymaker + "\n"
+        self.w.push_main({"policy/params.yml": text}, "policy params")
+        c.sync_main()
+
+    def test_the_policymaker_starts_on_the_alias_of_its_session_with_any_effort_turns_and_time(self):
+        self.params("{model: fable, effort: xhigh, max_turns: 120, timeout_minutes: 200}",
+                    "  fable: {provider: claude, model: claude-fable-5-2}\n")
+        n = self.issue("policymaker")
+        session_start.resolve(n)
+        o = self.outputs()
+        self.assertEqual((o["provider"], o["model"], o["effort"], o["max_turns"], o["agent_timeout"]),
+                         ("claude", "claude-fable-5-2", "xhigh", "120", "200"))
+        self.assertNotEqual(self.hub.report(n).get("status"), "blocked")
+
+    def test_changing_the_alias_alone_changes_the_model_of_the_next_session(self):
+        self.params("{model: top}", "  top: {provider: claude, model: claude-opus-5-5}\n")
+        session_start.resolve(self.issue("policymaker"))
+        self.assertEqual(self.outputs()["model"], "claude-opus-5-5")
+        self.params("{model: top}", "  top: {provider: claude, model: claude-fable-5-2}\n")
+        session_start.resolve(self.issue("policymaker"))
+        self.assertEqual(self.outputs()["model"], "claude-fable-5-2")
+
+    def test_an_alias_the_policy_does_not_have_blocks_the_session_with_its_name(self):
+        n = self.issue(labels=["model:nowhere"])
+        with self.assertRaises(SystemExit):
+            session_start.resolve(n)
+        self.assertEqual((self.hub.report(n)["status"], self.hub.report(n)["cause"]), ("blocked", "start:model-alias"))
+        self.assertIn("nowhere", self.hub.prose(n))
 
     def test_a_script_role_is_a_script(self):
         n = self.issue("rule")

@@ -49,7 +49,7 @@ policy roles may be installed in the policy profile file. Skill
 materials without a profile are not advertised as roles.
 
 The Policymaker is always a policy role. Its permission profile remains owned
-by `engine.yml` with existing owner ceilings and tuning constraints; it cannot
+by `engine.yml` (its session's model, effort, turns and time are its own, in `policy/params.yml`); it cannot
 be supplied in either profile file. Its mutable local skill lives at
 `policy/roles/policymaker/SKILL.md`. The default engine profile permits writes
 to both managed roots. Explicit owner `policymaker.write`

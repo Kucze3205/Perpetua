@@ -255,7 +255,7 @@ A plain script (`watchdog.yml`, every 30 minutes and on demand), never an agent:
 One issue labelled `loop:status`, pinned, that the engine overwrites (`loop_status.py`) at three moments: the end of
 every session's epilogue, every owner answer and every watchdog check. It shows the open iteration, or the last recorded
 one: a header (iteration, state, goal reached or not, start, duration, engine version), **Working on** (the goal on one
-line, then the tasks by status), **Active roles** (one row per session: model, effort, tokens, cache), the **task graph**
+line, then the tasks by status), **Active roles** (one row per session: provider, model, effort, tokens, cache), the **task graph**
 (Mermaid), this iteration's **policy changes** and a link to each session's run Summary.
 
 It only shows. It is rendered from the facts the iteration record is built from (`iteration.build_record`), nothing is

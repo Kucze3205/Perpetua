@@ -14,11 +14,9 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import git_identity
 import github_retry
@@ -37,7 +35,7 @@ OWNED = ("attempts", "idle_resumes", "head", "resume_after", "kicks", "kicked", 
          "models", "agent_s", "gate_s", "total_s", "parked_s", "paused_at", "runner", "branch", "iteration", "artifacts",
          "verifier_issue", "verified_commit", "verifier_passed", "owner_accepted", "owner_accepted_commit", "pass", "ordered",
          "stage_failures")
-SECRETS = ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
+SECRETS = ("GH_TOKEN", "GITHUB_TOKEN")          # with every session provider's (`session_provider.secrets`)
 
 DEFAULT_TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Skill", "Bash(git:*)", "Bash(python3:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(mkdir:*)"]
 DEFAULTS = {
@@ -490,44 +488,6 @@ def set_output(**kv):
         print(lines, end="")
 
 
-def probe():
-    """Credential probe: 200 alive, 401 dead, 403 revoked. Costs no subscription quota."""
-    req = urllib.request.Request("https://api.anthropic.com/v1/models", headers={
-        "Authorization": "Bearer " + os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""),
-        "anthropic-version": "2023-06-01",
-        "anthropic-beta": "oauth-2025-04-20",
-    })
-    try:
-        return urllib.request.urlopen(req, timeout=20).status
-    except urllib.error.HTTPError as e:
-        return e.code
-    except OSError:
-        return 0    # a transient network failure is not a dead credential
-
-
-def probe_limit():
-    """The engine's own check of a usage limit a session claims: one token of output on the cheapest model. Returns
-    (limited, reset): `limited` only on HTTP 429, `reset` from the provider's headers (a datetime, or None). A session's
-    status files are data; they never park the loop alone."""
-    req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST", data=json.dumps({
-        "model": "claude-haiku-5-5", "max_tokens": 1, "messages": [{"role": "user", "content": "ok"}]}).encode(), headers={
-        "Authorization": "Bearer " + os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""),
-        "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20", "content-type": "application/json"})
-    try:
-        urllib.request.urlopen(req, timeout=30)
-        return False, None
-    except urllib.error.HTTPError as e:
-        if e.code != 429:
-            return False, None
-        reset = e.headers.get("anthropic-ratelimit-unified-reset") or ""
-        if reset.isdigit():
-            return True, datetime.fromtimestamp(int(reset), timezone.utc)
-        after = e.headers.get("retry-after") or ""
-        return True, now() + timedelta(seconds=int(after)) if after.isdigit() else None
-    except OSError:
-        return False, None
-
-
 def outage_open():
     out = list_issues(labels=("outage",))
     if out:
@@ -784,7 +744,9 @@ def commit_main(files, message, remove=(), restore=None, expected=None):
 
 
 def clean_env(extra=()):
-    env = {k: v for k, v in os.environ.items() if k not in SECRETS}
+    import session_provider          # it imports this module
+    hidden = SECRETS + session_provider.secrets()
+    env = {k: v for k, v in os.environ.items() if k not in hidden}
     for k in extra:
         if k in os.environ:
             env[k] = os.environ[k]

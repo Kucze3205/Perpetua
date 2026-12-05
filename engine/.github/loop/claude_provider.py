@@ -1,12 +1,80 @@
-"""What the agent CLI left behind: its machine result, the cause of a failed run, token usage and the
-limit-reset time in its text. Pure reading, no GitHub.
+"""The Claude session provider, the only one in the box (`session_provider` names the interface, ADR-0008): Claude Code
+(`claude -p`) on a subscription token. Its shell half, `claude_provider.sh`, installs the CLI and runs the session; this half
+checks the credential, reads what the CLI left and checks a limit the session claims. Pure reading and HTTP, no GitHub.
 """
 import json
 import os
 import re
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import common as c
+
+NAME = "claude"
+TOOL = "Claude Code"
+CREDENTIAL = "CLAUDE_CODE_OAUTH_TOKEN"
+SECRETS = (CREDENTIAL, "ANTHROPIC_API_KEY")          # never reach a subprocess of the engine
+SCRIPT = "claude_provider.sh"
+FILES = ("stream_filter.py",)                          # what `SCRIPT run` needs beside it on the session's machine
+RESULT = "claude-execution-output.json"                # the `result` event, written by stream_filter.py
+API = "https://api.anthropic.com/v1/"
+HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20"}
+
+
+def tool_version():
+    return str(c.cfg()["cli_version"])
+
+
+def dead_credential(code):
+    """The outage a dead or revoked credential opens: (title, what stopped, what the owner does)."""
+    return ("dead Claude credential (HTTP %s)" % code, "The probe of `%s` returned %s. No session can start." % (CREDENTIAL, code),
+            "Generate a new token (`claude setup-token`) and store it as the repo secret. Then close this issue.")
+
+
+def request(path, data=None):
+    headers = dict(HEADERS, Authorization="Bearer " + os.environ.get(CREDENTIAL, ""))
+    if data is not None:
+        headers["content-type"] = "application/json"
+    return urllib.request.Request(API + path, headers=headers, method="POST" if data is not None else "GET",
+                                  data=json.dumps(data).encode() if data is not None else None)
+
+
+def probe():
+    """Credential probe: 200 alive, 401 dead, 403 revoked. Costs no subscription quota."""
+    try:
+        return urllib.request.urlopen(request("models"), timeout=20).status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except OSError:
+        return 0    # a transient network failure is not a dead credential
+
+
+def probe_limit():
+    """The engine's own check of a usage limit a session claims: one token of output on the cheapest model. Returns
+    (limited, reset): `limited` only on HTTP 429, `reset` from the provider's headers (a datetime, or None). A session's
+    status files are data; they never park the loop alone."""
+    try:
+        urllib.request.urlopen(request("messages", {"model": "claude-haiku-5-5", "max_tokens": 1,
+                                                    "messages": [{"role": "user", "content": "ok"}]}), timeout=30)
+        return False, None
+    except urllib.error.HTTPError as e:
+        if e.code != 429:
+            return False, None
+        reset = e.headers.get("anthropic-ratelimit-unified-reset") or ""
+        if reset.isdigit():
+            return True, datetime.fromtimestamp(int(reset), timezone.utc)
+        after = e.headers.get("retry-after") or ""
+        return True, c.now() + timedelta(seconds=int(after)) if after.isdigit() else None
+    except OSError:
+        return False, None
+
+
+def result(tmp, exit_code):
+    """What the session left in `tmp`, in the common shape (`session_provider.result`)."""
+    path = os.path.join(tmp, RESULT)
+    cause, limited, reset = machine_cause(path, exit_code)
+    return {"cause": cause, "limited": limited, "reset": reset, "usage": usage_fields(path)}
 
 
 def machine_result(path):
@@ -87,11 +155,3 @@ def text_reset(raw, ref=None):
     elif t <= ref:
         t += timedelta(days=1)
     return t.astimezone(timezone.utc)
-
-
-def read_int(path):
-    try:
-        with open(path) as fh:
-            return int(fh.read().strip())
-    except (OSError, ValueError):
-        return None

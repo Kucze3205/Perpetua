@@ -70,7 +70,7 @@ Before starting a ticket and whenever its scope grows, check whether it still fi
 
 **Architecture decisions.** The shipped defaults are GitHub Actions, a Claude subscription, and GitHub issue owner requests. The engine is a copy owned by this repo; the owner may change any starting architecture choice during setup. Record the decision in this file while the map is active and in the implementing configuration, code and `docs/perpetua/engine.md`. For each change, name the specific guarantee lost and any replacement, rather than a generic warning. For example:
 
-- A different provider removes the shipped Claude credential probe and subscription-limit parking/reset guarantees until equivalent behavior is implemented and checked.
+- A different session provider goes behind the engine's session-provider extension point (`docs/perpetua/session-boundary.md`, "Session providers"); until it implements and checks its credential probe and subscription-limit parking/reset, those guarantees are lost.
 - A different owner-request channel removes the issue-close acceptance/refusal, frozen-payload checks and close-event/watchdog wake-ups unless replacements implement them.
 - A different execution substrate removes reliance on GitHub Actions workflow permissions, runner isolation and watchdog scheduling; identify which controls the replacement supplies.
 

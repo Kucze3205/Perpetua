@@ -156,7 +156,7 @@ Any job of a run can upload artifacts, so every artifact a job relies on is pinn
 the outputs of the job that made it (`artifact_pin.py`, ADR-0006).
 
 Status files (start, end, exit code, turns, tokens) are trusted as data. A usage limit that parks the loop is not: the
-epilogue parks only when the engine's own probe (`common.probe_limit`) confirms it, and the probe sets the clock.
+epilogue parks only when the session provider's own probe (`probe_limit`) confirms it, and the probe sets the clock.
 Both layers publish final file bytes against their staged baseline as described above; the engine does not read worker
 commits or execute worker Git.
 
@@ -166,6 +166,31 @@ file interfaces; scripts launch no model and consume no instruction tokens.
 `timeout` and `--max-turns` enforce time and turn ceilings. Tokens are recorded,
 not budgeted; the engine has no money limit. Policymaker tuning in
 `policy/params.yml` also respects owner ceilings in `engine.yml`.
+
+## Session providers
+
+A session starts on the native CLI of one session provider and runs on it to its end: no resumed conversation and no
+change of provider mid-session; a session the provider's limit stopped parks and starts afresh, on the same provider,
+after the reset (ADR-0008). `session_provider.py` is the one place the engine meets an agent CLI: the workflows,
+`agent.sh`, the watchdog and the epilogue reach the CLI only through it. Claude (`claude_provider.py`, its shell half
+`claude_provider.sh`) is the only provider in the box. Only the owner adds a provider: its code in the engine and its
+credential as a repository secret, outside the Policymaker's reach.
+
+A provider gives the engine:
+
+- a credential probe (`probe`): before a session starts (*Check LLM provider credentials*) and on every watchdog run; a
+  dead or revoked credential opens an outage that names the provider (`dead_credential`);
+- its CLI on the session's machine: `provider.sh install VERSION` (the step *Install <tool> <version>*, names from
+  `TOOL` and `tool_version`);
+- the session (`provider.sh run`, called by `agent.sh`): the model, effort, turn and time limits, prompt and engine
+  contract the engine staged, on the provider's own CLI; it exits with the CLI's code. It shows the Session timeline in
+  the job log as it goes and writes it to `stream.ndjson`, the `stream` artifact the Session summary is made from;
+- the result in the common shape (`result`): the cause in the CLI's own words, whether the session hit the provider's
+  usage limit and when that resets, and token usage (turns, tokens in and out, cache reads and writes, per model);
+- its own check of a limit the session claims (`probe_limit`), which alone parks the loop and sets the clock.
+
+`session_provider.py` lists the exact names. The staged `settings.json`, `mcp.json` and `tools` are in Claude Code's
+format; the Session timeline uses the event shape of `claude --output-format stream-json`.
 
 ## Model transports
 
@@ -187,7 +212,6 @@ them in `inputs`. Raw session streams use artifact `stream-NNNN-<issue>` and
 `stream_retention_iterations` retention (default 8); upload failure does not fail
 the session. [Exports](session-exports.md) defines selectors and audit defaults.
 
-The shipped model integration uses `CLAUDE_CODE_OAUTH_TOKEN`, the watchdog probe
-and subscription-limit parking/reset. A provider change affects `session.yml`,
-`watchdog.yml`, `agent.sh`, the probe in `common.py` and `stream_filter.py`. Setup
-must implement and check equivalents or record the guarantees the owner gives up.
+The shipped session provider is Claude on `CLAUDE_CODE_OAUTH_TOKEN`, with the credential probe and subscription-limit
+parking/reset. Another provider goes behind [the same extension point](#session-providers) and must give the same
+guarantees, or setup records the ones the owner gives up.

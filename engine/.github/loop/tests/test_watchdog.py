@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import fakes
 from fakes import common as c, iteration as it, loop, task, tasks_json
+import claude_provider
 import watchdog
 from gate_fixtures import GATE_SH, SCRIPT_GATE
 import iteration_start as start
@@ -23,12 +24,12 @@ class WatchCase(unittest.TestCase):
         self.w.push_main(files, "setup")
         c.sync_main()
         fakes.sh(self.w.loop, "git", "tag", "setup-baseline", "HEAD")      # what the arming ticket does
-        self.probe_saved = c.probe
-        c.probe = lambda: 200
+        self.probe_saved = claude_provider.probe
+        claude_provider.probe = lambda: 200
         self.now_saved = c.now
 
     def tearDown(self):
-        c.probe = self.probe_saved
+        claude_provider.probe = self.probe_saved
         c.now = self.now_saved
         self.w.close()
 
@@ -58,14 +59,14 @@ class ArmingTest(WatchCase):
         self.assertEqual(self.hub.dispatched[-1][0], "session.yml")
 
     def test_a_dead_credential_is_an_outage_and_a_red_run(self):
-        c.probe = lambda: 401
+        claude_provider.probe = lambda: 401
         self.assertEqual(loop.watch(), 1)
         (o,) = self.hub.by_label("outage")
         self.assertIn("dead Claude credential", o["title"])
         self.assertEqual(loop.watch(), 0)                  # an open outage is the only quiet state without runs
 
     def test_a_network_blip_is_not_a_dead_credential(self):
-        c.probe = lambda: 0
+        claude_provider.probe = lambda: 0
         self.assertEqual(loop.watch(), 0)
         self.assertEqual(self.hub.by_label("outage"), [])
 

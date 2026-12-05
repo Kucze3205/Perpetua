@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 import fakes
 from fakes import common as c
-import agent_result
 import check_results
 import closing
 import release_assets
+import session_finalize
 import session_start
 import watchdog
 import session_reports as reports
@@ -88,7 +88,7 @@ class EpilogueTest(SessionCase):
     def test_waiting_for_a_reset_without_using_the_agent_does_not_trip_the_breaker(self):
         n = self.issue()
         session_start.resolve(n)
-        with patch.object(agent_result, "read_int", lambda path: None):
+        with patch.object(session_finalize, "read_int", lambda path: None):
             for _ in range(5):
                 f = self.park_again(n, resume_after="2020-01-01T00:00:00Z")
         self.assertEqual((f["status"], f["attempts"], f["idle_resumes"]), ("paused", "5", "0"))

@@ -2,8 +2,10 @@
 # The shell half of the Claude session provider (`claude_provider.py`), staged as `provider.sh` on the session's machine.
 #   install VERSION   install Claude Code
 #   version           print its version
+#   credential        print the HTTP status of the credential's probe
+#   limit             the engine's own check of a usage limit: `true RESET`, `true` or `false`
 #   run               the whole session on `claude -p`; exits with the CLI's code
-# The Claude credential lives only in the claude process.
+# The Claude credential lives only in the claude process and in the provider's own checks.
 set -u
 TRUSTED="$(cd "$(dirname "$0")" && pwd)"
 OUT="${RUNNER_TEMP:-/tmp}"
@@ -11,8 +13,9 @@ OUT="${RUNNER_TEMP:-/tmp}"
 case "${1:-}" in
   install) exec npm install -g "@anthropic-ai/claude-code@${2:?usage: provider.sh install VERSION}" ;;
   version) exec claude --version ;;
+  credential|limit) exec python3 "$TRUSTED/claude_provider.py" "$1" ;;
   run) ;;
-  *) echo "usage: provider.sh install VERSION | version | run" >&2; exit 2 ;;
+  *) echo "usage: provider.sh install VERSION | version | credential | limit | run" >&2; exit 2 ;;
 esac
 
 AVAILABLE_TOOLS="$(cat "$TRUSTED/tools")"

@@ -9,7 +9,7 @@ the copy of the engine in the bundle that "Prepare the session", "Prepare the ch
 it). The agent's work
 arrives as commits fetched into this checkout; nothing is executed inside the agent's directory.
 
-Commands: check-autopilot, check-credentials, session-settings, stage-inputs, stage-failed, run-policy-scripts, prepare-checks,
+Commands: check-autopilot, session-settings, stage-inputs, stage-failed, run-policy-scripts, prepare-checks,
 run-checks, take-results, start-iteration, watch, resume-after-limit.
 """
 import sys
@@ -59,10 +59,6 @@ def main(argv):
 def command(cmd, args):
     if cmd == "check-autopilot":
         return 0 if c.guard_ok() else 10
-    if cmd == "check-credentials":
-        code = session_provider.get().probe()
-        print("credential check: HTTP %s" % code)
-        return 1 if code in (401, 403) else 0
     if cmd == "session-settings":
         session_start.resolve(int(args[0]))
     elif cmd == "stage-inputs":

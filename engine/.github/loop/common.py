@@ -89,15 +89,22 @@ def cfg():
 HARD_CAPS = {"fix_rounds": 5, "successor_generations": 5, "backoff_hours": 72, "backoff_steps": 6}
 
 
+# Every field `policy/params.yml` may hold, with its default: the one list of what the engine reads (the policy check
+# refuses any other field). The keys of PARAMS_MAPS are the policy's own names (aliases), so any key is known there.
+PARAMS_DEFAULTS = {
+    "shaper": None, "criterion": "", "models": {"default": "claude-sonnet-5-5"}, "efforts": ["low", "medium", "high"],
+    "policymaker_session": {"model": None, "effort": None, "max_turns": None, "timeout_minutes": None},
+    "ceilings": {"job_minutes": 240, "iteration_minutes": None, "max_turns": 150},
+    "policymaker_triggers": {"every_iterations": None, "no_progress": None},
+    "limits": {"fix_rounds": 2, "successor_generations": 3, "backoff_hours": [1, 5, 24]},
+    "cadence": {"min_interval_minutes": None, "daily_iterations": None},
+    "policymaker_only_roles": ["evaluator", "audit"], "audit_exports_window": 3,
+    "stream_retention_iterations": 8, "startup_token_warning": 100000, "owner_gate": {"reserved_paths": []}}
+PARAMS_MAPS = ("models",)
+
+
 def params():
-    p = {"shaper": None, "criterion": "", "models": {"default": "claude-sonnet-5-5"}, "efforts": ["low", "medium", "high"],
-         "ceilings": {"job_minutes": 240, "iteration_minutes": None, "max_turns": 150},
-         "policymaker_triggers": {"every_iterations": None, "no_progress": None},
-         "limits": {"fix_rounds": 2, "successor_generations": 3, "backoff_hours": [1, 5, 24]},
-         "cadence": {"min_interval_minutes": None, "daily_iterations": None},
-         "policymaker_only_roles": ["evaluator", "audit"], "audit_exports_window": 3,
-         "stream_retention_iterations": 8, "startup_token_warning": 100000, "owner_gate": {"reserved_paths": []}}
-    return merged(p, load_yaml(resources.PARAMS))
+    return merged(PARAMS_DEFAULTS, load_yaml(resources.PARAMS))
 
 
 def limits():

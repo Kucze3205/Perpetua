@@ -60,6 +60,7 @@ command's code lives in the module named in its row. The engine uses the accepte
 | Fresh-template integration (simulated GitHub/provider) | `setup_roles.py`, `loop.py`, `iteration.py` | [Validation](validation.md) | `test_template_flow.py` |
 | Setup role registration and baseline validation | `setup_roles.prepare`, `install`, `validate` | [New-loop setup](managed-resources.md#new-loop-setup) | `test_setup_roles.py` |
 | Managed definitions, locations and revision identity | `managed_resources.py`; `policy/layer-rules.py`, `policy/graph-rules.py` | [Managed definitions](managed-resources.md) | `test_layered_resources.py`, `test_merge.py` |
+| Policy check: unknown `policy/params.yml` fields, shaper, `layer-rules` (rules in `RULES`, run on any tree) | `policy_check.py` (`reasons`), defaults in `common.PARAMS_DEFAULTS`, used by `merge.py` | [Layer rules and activation validation](managed-resources.md#layer-rules-and-activation-validation) | `test_policy_check.py` |
 | Accepted-change and verifier records | `iteration.record_change`, `record_verification` | [Change provenance](policy-changes.md) | `test_change_records.py` |
 | Historical input staging and recipient views | `session_exports.py`, `session_inputs.py` | [Session exports](session-exports.md) | `test_exports.py`, `test_input_boundary.py` |
 | Startup notices (the reads, prompt and estimate are `policy/session-startup.py`) and offline history | `session_context.py`, `session_startup.py` | [Session context](session-context.md) | `test_context.py` |

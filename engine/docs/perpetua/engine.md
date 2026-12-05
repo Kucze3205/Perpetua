@@ -45,7 +45,8 @@ review/reconfiguration by repeating setup is not implemented.
 `limits.fix_rounds` (cap 5), `limits.successor_generations` (5) and
 `limits.backoff_hours` (up to 6 steps of 72 h). It also holds the defaults of `policymaker_only_roles`,
 `audit_exports_window` (cap 20), `stream_retention_iterations` and `startup_token_warning`, and the owner's
-`owner_gate.reserved_paths` ([change gate](#the-change-gate)).
+`owner_gate.reserved_paths` ([change gate](#the-change-gate)). A field the engine does not read fails the
+[policy check](managed-resources.md#layer-rules-and-activation-validation), so a merge refuses it.
 
 `cadence` in `policy/params.yml` can only be stricter than the owner's in `engine.yml`: for each bound the engine takes the
 stricter value (the longer interval, the smaller daily count), so a looser policy value has no effect.

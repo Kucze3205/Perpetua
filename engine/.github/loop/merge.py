@@ -19,6 +19,7 @@ import iteration as it
 import managed_resources as resources
 import owner_gate
 import owner_requests as requests
+import policy_check
 import policymaker_session
 import session_reports
 
@@ -175,7 +176,7 @@ def checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, dat
         try:
             resources.role_profiles(cand)
             if boundary or any(resources.is_managed(f) for f in res["changed"]):
-                refused = [e for e in [resources.shaper_error(cand)] if e] + it.layer_errors(cand, boundary)
+                refused = policy_check.reasons(cand, boundary)
                 if refused:
                     return dict(res, result="invalid-resources", detail="; ".join(refused[:6]))
         except (ValueError, it.PolicyScriptError) as error:

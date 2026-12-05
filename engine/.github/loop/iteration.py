@@ -461,11 +461,6 @@ def policy_errors(name, facts):
     return ["policy/%s: %s" % (name, x) for x in errors]
 
 
-def layer_errors(cwd, activation):
-    """Why the managed definitions in `cwd` are refused by `policy/layer-rules.py` (empty: accepted). Raises PolicyScriptError."""
-    return policy_errors("layer-rules.py", resources.layer_facts(cwd, activation))
-
-
 def read_orders(p, raw=None):
     """The orders the latest pass of a Policymaker session left (`raw`: that state), ids made unique across sessions and
     passes: `order-<issue>-<id>`, and from the second pass `order-<issue>-<pass>-<id>`."""

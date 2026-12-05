@@ -165,7 +165,7 @@ files, statuses and report field ownership. Agent and script roles use the same
 file interfaces; scripts launch no model and consume no instruction tokens.
 `timeout` and `--max-turns` enforce time and turn ceilings. Tokens are recorded,
 not budgeted; the engine has no money limit. The Policymaker sets its own model,
-effort, turns and time in `policy/params.yml`; the job's limit bounds them.
+effort, turns and time in `policy/params.yml`, within the `ceilings` there and the job's limit.
 
 ## Session providers
 

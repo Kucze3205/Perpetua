@@ -37,7 +37,7 @@ limits:
   tools: [Read, Grep, Glob, Write, Edit, Skill, "Bash(git:*)", "Bash(python3:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(mkdir:*)"]
 
 # --- the Policymaker's fixed permissions ---------------------------------------------------------------------------
-# Its model, effort, turns and time are its own (`policymaker_session` in policy/params.yml); the job's limit bounds them.
+# Its model, effort, turns and time are its own (`policymaker_session` in policy/params.yml), within the job's limit.
 policymaker:
   tools: [Read, Grep, Glob, Write, Edit, Skill, "Bash(git:*)", "Bash(python3:*)"]
   write: ["execution/", "policy/"]

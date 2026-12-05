@@ -1,6 +1,6 @@
 shaper: null
 criterion: shortest wall-clock time to the goal
-policymaker_session:            # the Policymaker's own session; the job's limit is the hard bound
+policymaker_session:            # the Policymaker's own session, within `ceilings` below and the job's limit
   model: opus                   # a model alias from `models`
   effort: high
   max_turns: 150

@@ -24,8 +24,9 @@ PROVIDERS = {claude_provider.NAME: claude_provider}
 DEFAULT = claude_provider.NAME
 
 
-def get(name=DEFAULT):
-    return PROVIDERS[name]
+def get(name=None):
+    """The provider called `name`; none named (a script session, an older record): the default."""
+    return PROVIDERS[name or DEFAULT]
 
 
 def secrets():

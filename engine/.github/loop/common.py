@@ -101,7 +101,13 @@ PARAMS = {"shaper": None, "criterion": "",
 
 
 def params():
-    return merged(PARAMS, load_yaml(resources.PARAMS))
+    """`policy/params.yml` over `PARAMS`. The loop's `models` replace the engine's whole: an alias exists only where the
+    policy names it."""
+    own = load_yaml(resources.PARAMS)
+    out = merged(PARAMS, own)
+    if isinstance(own.get("models"), dict):
+        out["models"] = own["models"]
+    return out
 
 
 def limits():

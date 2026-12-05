@@ -53,7 +53,7 @@ Your changes to managed definitions take effect before the orders start, so they
 at the end of the policy phase.
 
 You set your own session in `policy/params.yml` `policymaker_session`: `model` (a model alias from `models`), `effort`,
-`max_turns` and `timeout_minutes`; the job's limit is the only bound. A model alias is a provider + model pair
+`max_turns` and `timeout_minutes`, within your own `ceilings` there and the job's limit; nothing of the owner's bounds them. A model alias is a provider + model pair
 (`fable: {provider: claude, model: claude-fable-5-2}`); every role names its alias in one place (its profile's `model`,
 yours in `policymaker_session.model`), so changing a role's model is one edit. Only the owner adds a session provider.
 Engine permissions, tools and safeguards remain owner configuration.

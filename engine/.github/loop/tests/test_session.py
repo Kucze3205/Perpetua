@@ -72,6 +72,16 @@ class ResolveTest(SessionCase):
         self.assertEqual((self.hub.report(n)["status"], self.hub.report(n)["cause"]), ("blocked", "start:model-alias"))
         self.assertIn("nowhere", self.hub.prose(n))
 
+    def test_the_policy_owns_its_aliases_whole(self):
+        self.w.push_main({"policy/params.yml": "shaper: orchestrator\nmodels:\n  default: {provider: claude, model: claude-haiku-5-5}\n"}, "own aliases")
+        c.sync_main()
+        session_start.resolve(self.issue())
+        self.assertEqual(self.outputs()["model"], "claude-haiku-5-5")
+        n = self.issue(labels=["model:opus"])           # the engine's own `opus` is not the loop's alias
+        with self.assertRaises(SystemExit):
+            session_start.resolve(n)
+        self.assertEqual(self.hub.report(n)["cause"], "start:model-alias")
+
     def test_a_script_role_is_a_script(self):
         n = self.issue("rule")
         session_start.resolve(n)

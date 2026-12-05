@@ -75,7 +75,7 @@ def finalize(n, work):
         status = "done" if exit_code == "0" else "crashed"
         prose = "Script %s.\n" % ("finished" if status == "done" else "failed (exit %s)" % exit_code) + (c.safe_read(tmp, "script-output.txt") or "")[-1500:]
     else:
-        provider = session_provider.get(os.environ.get("PROVIDER") or session_provider.DEFAULT)
+        provider = session_provider.get(os.environ.get("PROVIDER"))
         got = provider.result(tmp, exit_code)
         cause, limited, reset = got["cause"], got["limited"], got["reset"]
         if limited and status not in c.AGENT_STATUSES:

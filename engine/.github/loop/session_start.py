@@ -75,7 +75,7 @@ def resolve(n):
     try:
         p = policymaker_session.profile_of(role)
     except ValueError as error:          # the managed definitions cannot be read (`managed_resources`)
-        closing.close_out(n, i, "blocked", {"cause": "start:profiles"}, str(error))
+        closing.close_out(n, i, "blocked", {"cause": "start:policymaker-session"}, str(error))
         watchdog.reconcile()
         raise SystemExit(str(error))
     why = security.profile_error(p) if p else "no profile for role `%s`" % role
@@ -116,7 +116,7 @@ def resolve(n):
         raise SystemExit(why)
     c.edit_labels(n, remove=["blocked:rate-limit"])
     agent = options["kind"] == "agent"
-    provider = session_provider.get(options["provider"] or session_provider.DEFAULT)
+    provider = session_provider.get(options["provider"])
     c.set_output(**options, start=start, consented="true" if granted else "false",
                  tool=provider.TOOL if agent else "", tool_version=provider.tool_version() if agent else "",
                  secrets="|%s|" % "|".join(names) if names else "")
@@ -218,7 +218,7 @@ def stage(n, work, trusted, bundle):
         fh.write(",".join(security.tool_names(p)))
     with open(os.path.join(trusted, "mcp.json"), "w", encoding="utf-8") as fh:
         json.dump({"mcpServers": {}}, fh)
-    provider = session_provider.get(options["provider"] or session_provider.DEFAULT)
+    provider = session_provider.get(options["provider"])
     for f in ("agent.sh", "remaining.py", "session_artifact.py") + provider.FILES:
         shutil.copy(".github/loop/" + f, trusted)
     shutil.copy(".github/loop/" + provider.SCRIPT, os.path.join(trusted, "provider.sh"))

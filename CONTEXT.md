@@ -220,7 +220,7 @@ state from history) as a list of reasons, each naming the field, role or script
 at fault. Only the engine can give it, because only it knows what it reads: a
 field of the policy's parameters that the engine does not read fails it. A merge
 refuses a change to the managed definitions that fails it.
-_Avoid_: validation, lint
+_Avoid_: lint, policy validator
 
 **Change gate**:
 The verdict "not worse than what is accepted" that a piece of work must get

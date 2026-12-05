@@ -50,6 +50,10 @@ class UnknownParamsTest(PolicyCheckCase):
         with mock.patch.dict(c.PARAMS_DEFAULTS, new_knob=None):
             self.assertEqual(self.with_params(fakes.POLICY_PARAMS + "new_knob: 1\n"), [])
 
+    def test_a_params_file_that_is_not_a_mapping_cannot_be_read(self):
+        with self.assertRaisesRegex(ValueError, "must be a mapping"):
+            self.with_params("- a\n- b\n")
+
 
 class RulesTest(PolicyCheckCase):
     def test_the_shaper_and_layer_rules_are_part_of_the_check(self):

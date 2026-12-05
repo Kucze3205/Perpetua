@@ -178,7 +178,7 @@ def checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, dat
             if boundary or any(resources.is_managed(f) for f in res["changed"]):
                 refused = policy_check.reasons(cand, boundary)
                 if refused:
-                    return dict(res, result="invalid-resources", detail="; ".join(refused[:6]))
+                    return dict(res, result="invalid-resources", detail="; ".join(refused))
         except (ValueError, it.PolicyScriptError) as error:
             return dict(res, result="invalid-resources", detail=str(error))
     if checked_evaluator_rev and resources.evaluator_revision("HEAD", cand) != checked_evaluator_rev:

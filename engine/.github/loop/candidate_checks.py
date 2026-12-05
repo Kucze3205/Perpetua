@@ -1,7 +1,7 @@
 """The job "Prepare the checks" (`prepare-checks`; GitHub token, the engine's code only): what "Check the results" runs.
 
 It takes the session's results in as "Take in results" does (`session_finalize.receive`), imports the candidate
-(`merge.fetch_candidate`: the same commit "Take in results" makes, as the import has fixed dates) and walks the code "Take in
+(`merge.fetch_candidate`: the commit "Take in results" finds on `task/N` and keeps, as its tree is the same) and walks the code "Take in
 results" is about to walk under `check_results.planning`: every bundle is recorded instead of run, and counts as passed. That
 is `## Verification` on the candidate, the merge up to its push (`merge.attempt`: `layer-rules.py`, `check`, the change gate
 from the accepted tree), the shaper's task graph and the Policymaker's orders (`graph-rules.py`), the merge of the

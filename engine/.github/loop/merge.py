@@ -56,6 +56,10 @@ def fetch_candidate(work, n):
     trusted = os.path.join(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()), "trusted")
     baseline = os.path.join(trusted, "executor-baseline.json")
     ref = "refs/heads/task/%s" % n
+    d = c.default_branch()
+    c.git(".", "fetch", "-q", "origin", d, check=False, remote=True)
+    # what an earlier job admitted ("Prepare the checks", the run before a resume): the same output stays that commit
+    c.git(".", "fetch", "-q", "origin", "+%s:%s" % (ref, ref), check=False, remote=True)
     try:
         if not os.path.isdir(work) or not os.path.isfile(baseline):
             print("Required session admission metadata unavailable")
@@ -67,13 +71,12 @@ def fetch_candidate(work, n):
         # settings, a tool's virtualenv links): neither inspected nor admitted. Everything else reaches the checks.
         write = policymaker_session.profile_of(role).get("write") or []
         skip = lambda rel, tracked: not tracked and not c.path_match(rel, write)
-        executor_boundary.import_candidate(work, meta, ".", ref, admission_message(role, n), skip,
-                                          git_identity.admission(lambda: c.cfg()["author"]))
+        message = admission_message(role, n)
+        executor_boundary.import_candidate(work, meta, ".", ref, message, skip, git_identity.admission(lambda: c.cfg()["author"]),
+                                          admission_parent(meta["baseline"], message, d))
     except (ValueError, OSError, subprocess.SubprocessError):
         print("Session output could not be admitted safely")
         return None, []
-    d = c.default_branch()
-    c.git(".", "fetch", "-q", "origin", d, check=False, remote=True)
     touched = [f for f in c.git(".", "diff", "--name-only", "origin/%s...task/%s" % (d, n), check=False).stdout.split()
                if resources.is_protected(f)]
     if not touched:
@@ -81,6 +84,15 @@ def fetch_candidate(work, n):
         if r.returncode:
             print("task/%s was not pushed: %s" % (n, (r.stderr or r.stdout).strip()))
     return c.git(".", "rev-parse", "--short", "task/%s" % n).stdout.strip(), touched
+
+
+def admission_parent(baseline, message, d):
+    """What the session's output is one commit on: a resume (or a fix round) starts from the session's own admission on
+    `task/N`, which its output replaces on that admission's parent, so a session stays one commit however often it
+    resumes. Any other baseline (main, another session's work, an admission already on main) is the parent itself."""
+    parents, _, body = c.git(".", "log", "-1", "--format=%P%n%B", baseline, check=False).stdout.partition("\n")
+    on_main = c.git(".", "merge-base", "--is-ancestor", baseline, "origin/%s" % d, check=False).returncode == 0
+    return parents.strip() if body.strip() == message and len(parents.split()) == 1 and not on_main else None
 
 
 def verification_commands(body):
@@ -134,7 +146,7 @@ def merge_branch(n, role, i, override=None, verified=False, checked_commit=None,
 @contextlib.contextmanager
 def attempt(n, role, i, k=1, override=None, verified=False, checked_commit=None, checked_evaluator_rev=None, boundary=False):
     """One try of a merge up to its push, on the current default branch: yields (res, cand). `cand` is the rebased tree that
-    passed every check, or None when `res` is the final result. The rebase is reproducible (committer date of the baseline):
+    passed every check, or None when `res` is the final result. The rebase is reproducible (committer date of the candidate):
     the same candidate on the same main is the same commit, so the checks "Prepare the checks" planned are this try's."""
     prof = policymaker_session.profile_of(role) or {}
     br = "task/%s" % n
@@ -159,7 +171,7 @@ def attempt(n, role, i, k=1, override=None, verified=False, checked_commit=None,
         yield dict(res, **early), None
         return
     with Tree("origin/%s" % br) as cand:
-        date = "@%s +0000" % c.git(".", "log", "-1", "--format=%ct", baseline).stdout.strip()
+        date = "@%s +0000" % c.git(".", "log", "-1", "--format=%ct", branch_sha).stdout.strip()
         final = checks(n, role, i, cand, res, override, checked_evaluator_rev, boundary, date)
         yield (final, None) if final else (res, cand)
 

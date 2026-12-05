@@ -2,11 +2,14 @@
 uses their results only from the job's outputs and only for the same bundles, and falls back to a Tokenless run otherwise."""
 import json
 import os
+import subprocess
 import unittest
+from unittest import mock
 
 import fakes
 from fakes import common as c
 import check_results
+import executor_boundary
 from session_fixtures import SessionCase
 from gate_fixtures import SCRIPT_GATE
 
@@ -121,6 +124,19 @@ class MainMovedTest(CheckJobsCase):
         n = self.issue()
         self.w.session(n, files={"src/a.txt": "good"})
         self.assertEqual(self.tokenless(), [])            # the gate's bundle names CANDIDATE_SHA: only an equal commit matches
+
+    def test_the_jobs_admit_at_other_times_on_fresh_runners_and_still_meet_on_one_commit(self):
+        n = self.issue()
+        clock = iter(range(1764590000, 1764600000, 1000))
+        # "Take in results" runs on a fresh runner: what "Prepare the checks" left is only on origin
+        self.w.after_checks = lambda: fakes.sh(self.w.loop, "git", "update-ref", "-d", "refs/heads/task/%s" % n)
+        with mock.patch.object(executor_boundary, "now", lambda: next(clock)):
+            self.w.session(n, files={"src/a.txt": "good"})
+        self.assertEqual(self.tokenless(), [])
+        self.assertEqual(self.outcome(n)["merged"], "true")
+        dates = subprocess.run(["git", "log", "--format=%at %ct %s", "main"], cwd=self.w.origin, capture_output=True,
+                               text=True).stdout.splitlines()
+        self.assertIn("1764590000 1764590000 worker #%s: T" % n, dates)      # the date of the first admission, on main too
 
 
 class SameOutcomeTest(CheckJobsCase):

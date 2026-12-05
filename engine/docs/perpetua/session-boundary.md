@@ -28,7 +28,13 @@ local to `<layer>/roles/` and staged with their complete references; global skil
 The engine records the staged baseline (`executor_boundary.record`) and never runs the
 session's Git. The epilogue reads the regular files the working tree holds at the end,
 committed or not, and builds one commit on the baseline from those bytes
-(`executor_boundary.import_candidate`). New untracked files outside the role's write
+(`executor_boundary.import_candidate`). The commit has the real date of the admission; the
+output is judged by its tree: a tree equal to the baseline's is no commit (nothing reaches
+the default branch), and a tree an earlier admission on the same parent already holds keeps
+that commit and its date (*Prepare the checks* and *Take in results* meet on one commit; a
+resume that changed nothing leaves `task/N` where it was). A resume or fix round starts from
+the session's own admission; its output replaces that commit on its parent, so one session is
+one commit on the default branch however often it resumes. New untracked files outside the role's write
 paths (runner home files) are environment debris and are not admitted.
 Symlinks, hard links and special files refuse the admission. Binary contents, executable
 modes and deletions are preserved. Worker Git configuration, hooks and attributes cannot
@@ -124,8 +130,8 @@ Every job, step and command has a name that says what it does; the job ids (`pre
   its downloads against the digests, unpacks the staged bundle and the policy script results, installs the agent tool (named from the engine's output, for agent sessions only), runs the policy's `prepare.sh` and the role, and packs the results: status files, the working tree
   (`work.tar`) and the session's commits (`commits.bundle`). The agent's code never runs next to the GitHub token.
 - `checks_prep`, *Prepare the checks* (GitHub token; only when the session job succeeded): `prepare-checks`
-  (`candidate_checks.py`) takes the results in as *Take in results* does, imports the candidate (the same commit, the
-  import has fixed dates), and walks the code *Take in results* is about to walk with every bundle recorded instead of
+  (`candidate_checks.py`) takes the results in as *Take in results* does, imports the candidate (the same commit: *Take in results*
+  keeps the commit on `task/N` that holds the same tree on the same parent), and walks the code *Take in results* is about to walk with every bundle recorded instead of
   run: `## Verification`, the merge up to its push (rebase on the current main, `layer-rules.py`, `check`, the change gate
   from the accepted tree), the shaper's graph and the Policymaker's orders (`graph-rules.py`). The bundles and the engine
   code that runs them are one artifact pinned by a digest in job outputs. Nothing to check (a script or Policymaker session
@@ -143,7 +149,7 @@ Every job, step and command has a name that says what it does; the job ids (`pre
   send a bundle to a Tokenless run, the result of *Check the results* for the same bundle (same digest: same trees,
   baseline and command) stands in (`check_results.accept`, `run_bundle`); anything else (main moved, a bundle nobody
   planned, outputs that do not validate) runs in a Tokenless run, as before. The rebase is reproducible (committer date of
-  the baseline), so the same candidate on the same main is the same commit. The run's Summary shows the checks
+  the candidate), so the same candidate on the same main is the same commit. The run's Summary shows the checks
   (`verification`, `check`, the gate's verdict and reason); Loop status shows them in the task's node.
 - `start`, *Iteration start* (`iteration-start.yml`, also called by `watchdog.yml`; only when *Take in results* says a
   start or a goal check is due): *Decide whether the Policymaker runs* (`permissions: {}`, no secret, no checkout) checks

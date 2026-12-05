@@ -104,12 +104,12 @@ class AuditAdmissionTest(sessions.SessionCase):
 
     def test_a_session_without_changes_has_nothing_to_merge_and_no_empty_commit(self):
         n = self.issue("audit")
+        baseline = fakes.sh(self.w.origin, "git", "rev-parse", "main").strip()
         self.w.session(n, commit=False)
         f = self.hub.report(n)
         self.assertEqual((f["status"], f["merged"]), ("done", "false"))
         self.assertIn("No changes to merge", self.hub.prose(n))
-        self.assertEqual(fakes.sh(".", "git", "rev-parse", "task/%s^{tree}" % n).strip(),
-                         fakes.sh(".", "git", "rev-parse", "task/%s^^{tree}" % n).strip())
+        self.assertEqual(fakes.sh(".", "git", "rev-parse", "task/%s" % n).strip(), baseline)     # no commit: the baseline
 
     def test_debris_alone_is_no_change(self):
         n = self.issue("audit")

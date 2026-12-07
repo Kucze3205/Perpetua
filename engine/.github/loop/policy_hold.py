@@ -9,6 +9,7 @@ import common as c
 import iteration as it
 import owner_requests as requests
 import policy_check
+import policy_rollback
 
 REF = "policy-check"
 KIND = "question"
@@ -39,8 +40,8 @@ def plan():
 def start_ok():
     """Whether an iteration may start: the policy on the default branch passes the check. A failing check holds the iterations
     with the reasons; a passing one releases the hold. A check that could not run (GitHub, the tokenless job) neither holds
-    nor releases: the start waits as for any other outage of GitHub. The owner's manual edit is checked here, not at the push
-    (an open working assumption, see docs)."""
+    nor releases: the start waits as for any other outage of GitHub. A refused rollback of `policy/` holds too
+    (`policy_rollback.held`). The owner's manual edit is checked here, not at the push (an open working assumption, see docs)."""
     try:
         reasons = policy_check.reasons(".")
     except check_results.TokenlessUnavailable as e:
@@ -50,7 +51,12 @@ def start_ok():
         reasons = ["the policy cannot be read: %s" % e]
     if not reasons:
         release(REF)
+        if policy_rollback.held():
+            c.say("a rollback of policy/ was refused and policy/ has not changed since: no iteration started")
+            return False
         return True
+    if policy_rollback.held():          # its request already asks the owner to fix this policy
+        return False
     hold(REF, "The policy does not work with this engine", reasons,
          "Fix `policy/` on the default branch as each reason says (for example remove the field it names from `policy/params.yml`).")
     return False

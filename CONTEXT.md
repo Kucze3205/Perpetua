@@ -232,7 +232,9 @@ _Avoid_: review, merge check
 **Setup baseline**:
 The state of the loop's repository at the moment the setup map is closed and
 the loop is armed, marked by a tag. The engine returns the managed definitions to
-it when they are rolled back before any iteration has closed.
+it when they are rolled back before any iteration has closed, unless an engine
+update came later: a rollback never goes back past the last engine update, which
+the update marks with the `engine-update` tag.
 
 **Owner request**:
 A question the loop puts to the owner, answerable only by them: a consent, a

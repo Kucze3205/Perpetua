@@ -65,6 +65,19 @@ class ResolveTest(SessionCase):
         session_start.resolve(self.issue("policymaker"))
         self.assertEqual(self.outputs()["model"], "claude-fable-5-2")
 
+    def test_a_parked_session_resumes_on_its_own_provider_and_model_even_when_the_alias_moved(self):
+        self.params("{model: top}", "  mine: {provider: claude, model: claude-opus-5-5}" + chr(10))
+        n = self.issue(labels=["model:mine"])
+        session_start.resolve(n)
+        self.assertEqual(self.outputs()["model"], "claude-opus-5-5")
+        c.update_report(n, {"status": "paused", "provider": "claude", "model": "claude-opus-5-5"})
+        self.params("{model: top}", "  mine: {provider: claude, model: claude-fable-5-2}" + chr(10))
+        session_start.resolve(n)
+        self.assertEqual((self.outputs()["provider"], self.outputs()["model"]), ("claude", "claude-opus-5-5"))
+        other = self.issue(labels=["model:mine"])            # the new alias is for the next sessions
+        session_start.resolve(other)
+        self.assertEqual(self.outputs()["model"], "claude-fable-5-2")
+
     def test_an_alias_the_policy_does_not_have_blocks_the_session_with_its_name(self):
         n = self.issue(labels=["model:nowhere"])
         with self.assertRaises(SystemExit):

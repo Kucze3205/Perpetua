@@ -91,6 +91,11 @@ class FixTest(PolicyCheckCase):
         self.assertEqual(fixes[0]["file"], "policy/params.yml")
         self.assertEqual(self.params(), "shaper: orchestrator\nlimits:\n  # how many fix rounds\n  fix_rounds: 2\n# trailing note\n")
 
+    def test_the_retired_backoff_hours_is_removed_by_the_update(self):
+        self.with_params(chr(10).join(["shaper: orchestrator", "limits:", "  fix_rounds: 2", "  backoff_hours: [1, 5, 24]", ""]))
+        fixes, reasons = policy_check.fix(self.w.loop)
+        self.assertEqual((reasons, [f["field"] for f in fixes]), ([], ["limits.backoff_hours"]))
+
     def test_a_section_left_empty_goes_with_its_last_field(self):
         self.with_params("shaper: orchestrator\ncontext:\n  foo: 1\nlimits:\n  fix_rounds: 2\n")
         fixes, reasons = policy_check.fix(self.w.loop)

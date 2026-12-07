@@ -186,7 +186,7 @@ effort, turns and time in `policy/params.yml`, within the `ceilings` there and t
 
 A session starts on the native CLI of one session provider and runs on it to its end: no resumed conversation and no
 change of provider mid-session; a session the provider's limit stopped parks and starts afresh, on the same provider,
-after the reset (ADR-0008). `session_provider.py` is the one place the engine meets an agent CLI: the workflows,
+after the reset (ADR-0008): once, on the provider and model it ran on even if its alias has moved since, never on a guess. A provider that reports no reset time leaves the session parked without a clock; the watchdog asks the provider's `probe_limit()` (optional) on every run and resumes it once the limit is gone. `session_provider.py` is the one place the engine meets an agent CLI: the workflows,
 `agent.sh`, the watchdog and the epilogue reach the CLI only through it. Claude (`claude_provider.py`, its shell half
 `claude_provider.sh`) is the only provider in the box. Only the owner adds a provider: its code in the engine and its
 credential as a repository secret, outside the Policymaker's reach.

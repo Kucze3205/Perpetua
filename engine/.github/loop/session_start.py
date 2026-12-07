@@ -41,6 +41,15 @@ def secret_pool():
     return sorted(k for k in (step.get("env") or {}) if k not in session_provider.secrets())
 
 
+def parked_pair(i):
+    """The provider + model a parked session ran on: its resume starts on them, whatever its alias names by now (a new alias
+    is for the next sessions). None: the session is not parked, or nothing was recorded."""
+    f = c.report_fields(i["number"])
+    if f.get("status") == "paused" and f.get("model") and f.get("provider") in session_provider.PROVIDERS:
+        return {"provider": f["provider"], "model": f["model"]}
+    return None
+
+
 def session_options(i, role, p):
     """Execution parameters shared by prep and the startup recheck. ValueError: the session's model alias names no
     provider + model pair this loop has (`model_alias`)."""
@@ -50,7 +59,7 @@ def session_options(i, role, p):
     agent = p.get("agent") is not False
     # the Policymaker's alias is only the one in its session profile; a task's label goes before its role's profile
     alias = (p.get("model") if role == "policymaker" else c.label_value(labels, "model:") or p.get("model")) or "default"
-    chosen = model_alias.resolve(alias) if agent else {"provider": "", "model": ""}
+    chosen = (parked_pair(i) or model_alias.resolve(alias)) if agent else {"provider": "", "model": ""}
     effort = p["effort"] if role == "policymaker" else c.label_value(labels, "effort:") or p.get("effort") or "medium"
     cfg = c.cfg()
     gate_min = int(cfg["gate"].get("timeout_minutes") or 0) if cfg["gate"]["kind"] == "script" else 0

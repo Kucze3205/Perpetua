@@ -8,6 +8,7 @@ import closing
 import common as c
 import iteration as it
 import iteration_start as start
+import session_provider
 
 
 MAX_AGE_DAYS = 30
@@ -19,7 +20,9 @@ STAGE_RETRY_MIN = (5, 30)       # the waits before a session GitHub kept from st
 
 
 def park(n, i, f, upd, prose, reset, head):
-    """Park for the provider; the clock is the limit reset. Returns None when parked, else why the session ends.
+    """Park for the provider; the clock is the limit reset the provider gave, and the session resumes once, after it. No
+    reset time: it is parked without a clock and `watch_parked` asks the provider's probe until the limit is gone. Never a
+    resume on a guess. Returns None when parked, else why the session ends.
     Waiting costs nothing, so it is bounded by the age limit and by the progress breaker: K resumes in a row that used
     the agent and moved nothing (no turns, the same tree on the branch: its date or its commit may differ) open an outage.
     `head` is the branch's commit; the report keeps its tree."""
@@ -36,12 +39,26 @@ def park(n, i, f, upd, prose, reset, head):
                       "Each resume used the agent and produced no turn and no commit.",
                       "Look at the session's stream and report, fix the cause, then close this issue.")
         return "%s resumes in a row used the agent without progress." % idle
-    backoff = c.limits()["backoff_hours"]      # when the session result carries no limit reset time
-    when = reset or c.now() + timedelta(hours=backoff[min(kk - 1, len(backoff) - 1)])
-    c.update_report(n, dict(upd, status="paused", attempts=kk, idle_resumes=idle, head=head, resume_after=c.iso(when), paused_at=c.iso()), prose)
+    c.update_report(n, dict(upd, status="paused", attempts=kk, idle_resumes=idle, head=head, resume_after=reset and c.iso(reset), paused_at=c.iso()), prose)
     c.edit_labels(n, add=["blocked:rate-limit"])
-    c.workflow_run("resume.yml", issue=n)      # the clock lives in a workflow: GitHub's cron lags by hours
+    if reset:
+        c.workflow_run("resume.yml", issue=n)      # the clock lives in a workflow: GitHub's cron lags by hours
     return None
+
+
+def limit_gone(n, f):
+    """A session parked without a reset time: ask its provider's probe whether the limit is gone. True: it is, resume.
+    The probe may learn the time instead: then the park gets its clock. A provider with no `probe_limit` has no way to say
+    (one resume is the try); one the loop no longer has is left to the start, which refuses it."""
+    try:
+        probe = getattr(session_provider.get(f.get("provider")), "probe_limit", None)
+    except KeyError:
+        probe = None
+    limited, reset = probe() if probe else (False, None)
+    if limited and reset:
+        c.update_report(n, {"resume_after": c.iso(reset)})
+        c.workflow_run("resume.yml", issue=n)
+    return not limited
 
 
 def stage_failed(n, why):
@@ -173,7 +190,10 @@ def watch_parked():
         if (c.now() - c.parse_time(x["created_at"])).days >= MAX_AGE_DAYS:
             closing.close_out(x["number"], x, "crashed", {"cause": "age-limit"}, "Age limit: %s days." % MAX_AGE_DAYS)
             continue
-        if f.get("resume_after") and c.parse_time(f["resume_after"]) <= c.now():
+        if f.get("resume_after"):
+            if c.parse_time(f["resume_after"]) <= c.now():
+                c.launch(x["number"])
+        elif limit_gone(x["number"], f):
             c.launch(x["number"])
 
 
@@ -183,7 +203,7 @@ def loop_open():
 
 
 def commitments():
-    """The loop lives <=> there is a commitment: a run in progress, a park with a date ahead, a fresh dispatch, a wait for the owner or verifier."""
+    """The loop lives <=> there is a commitment: a run in progress, a park with a date ahead or waiting for its provider's probe, a fresh dispatch, a wait for the owner or verifier."""
     if c.LAUNCHED:
         return True
     runs = c.session_runs()
@@ -193,7 +213,7 @@ def commitments():
     for x in loop_open():
         names = c.label_names(x)
         f = c.report_fields(x["number"])
-        if "blocked:rate-limit" in names and f.get("resume_after") and c.parse_time(f["resume_after"]) > c.now():
+        if "blocked:rate-limit" in names and (not f.get("resume_after") or c.parse_time(f["resume_after"]) > c.now()):
             return True
         if names & {"awaiting:owner", "awaiting:verifier"}:
             return True

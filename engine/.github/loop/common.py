@@ -84,7 +84,7 @@ def cfg():
 
 
 # What `policy/params.yml` may tune, and the kernel's hard cap on each: a policy value above its cap is clamped.
-HARD_CAPS = {"fix_rounds": 5, "successor_generations": 5, "backoff_hours": 72, "backoff_steps": 6}
+HARD_CAPS = {"fix_rounds": 5, "successor_generations": 5}
 
 
 # `policy/params.yml` without the loop's values: every field the engine reads, the one list the policy check knows
@@ -95,7 +95,7 @@ PARAMS = {"shaper": None, "criterion": "",
           "efforts": ["low", "medium", "high"], "ceilings": {"job_minutes": 240, "iteration_minutes": None, "max_turns": 150},
           "policymaker_session": {"model": "opus", "effort": "high", "max_turns": 150, "timeout_minutes": 90},
           "policymaker_triggers": {"every_iterations": None, "no_progress": None},
-          "limits": {"fix_rounds": 2, "successor_generations": 3, "backoff_hours": [1, 5, 24]},
+          "limits": {"fix_rounds": 2, "successor_generations": 3},
           "cadence": {"min_interval_minutes": None, "daily_iterations": None},
           "policymaker_only_roles": ["evaluator", "audit"], "audit_exports_window": 3,
           "stream_retention_iterations": 8, "startup_token_warning": 100000, "owner_gate": {"reserved_paths": []}}
@@ -119,9 +119,6 @@ def limits():
     for key in ("fix_rounds", "successor_generations"):
         v = got.get(key)
         out[key] = min(max(v, 0), HARD_CAPS[key]) if isinstance(v, int) and not isinstance(v, bool) else params_default(key)
-    steps = got.get("backoff_hours")
-    ok = isinstance(steps, list) and steps and all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 for x in steps)
-    out["backoff_hours"] = [min(x, HARD_CAPS["backoff_hours"]) for x in steps[:HARD_CAPS["backoff_steps"]]] if ok else [1, 5, 24]
     return out
 
 

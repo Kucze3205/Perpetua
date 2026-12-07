@@ -30,6 +30,12 @@ def release(ref):
         c.close_issue(n, "completed")
 
 
+def plan():
+    """The check `start_ok` runs, for `iteration_start.prepare` to record under `check_results.planning`: its policy scripts
+    then run in "Decide whether the Policymaker runs" with the trigger, not each in a Tokenless run of its own at the start."""
+    policy_check.reasons(".")
+
+
 def start_ok():
     """Whether an iteration may start: the policy on the default branch passes the check. A failing check holds the iterations
     with the reasons; a passing one releases the hold. A check that could not run (GitHub, the tokenless job) neither holds

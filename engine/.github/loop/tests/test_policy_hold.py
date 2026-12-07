@@ -47,6 +47,14 @@ class StartChecksPolicyTest(HoldCase):
         self.assertIsNotNone(self.open_iteration())
         self.assertEqual(self.holds(), [])
 
+    def test_a_policy_script_whose_answer_the_engine_would_refuse_holds_the_start_and_rolls_nothing_back(self):
+        self.w.push_main({"policy/policymaker-trigger.py": "print('hello')\n"}, "the owner edits the trigger")
+        start.start_iteration()
+        self.assertIsNone(self.open_iteration())
+        (hold,) = self.holds()
+        self.assertIn("policymaker-trigger.py", hold["body"])
+        self.assertFalse(any(x["title"] == "policy/ rolled back" for x in self.hub.issues.values()))
+
     def test_a_policy_script_that_never_ran_is_github_failing_and_holds_nothing(self):
         self.hub.check_fault = "no-artifact"
         start.start_iteration()

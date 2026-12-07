@@ -197,7 +197,7 @@ class ScriptOutputsTest(PolicyCheckCase):
         self.script("policymaker-trigger.py", {"reason": 5})
         with check_results.planning(os.path.join(self.w.tmp, "plan")) as plan:
             self.assertEqual(policy_check.reasons(self.w.loop), [])
-        self.assertIn("policy script policymaker-trigger.py", [x["purpose"] for x in plan["checks"]])
+        self.assertIn("policy check: policy script policymaker-trigger.py", [x["purpose"] for x in plan["checks"]])
 
 
 class ScriptShaperTest(PolicyCheckCase):
@@ -263,6 +263,10 @@ class ModelAliasesTest(PolicyCheckCase):
     def test_a_tree_whose_models_lack_the_default_alias_is_refused(self):
         reasons = self.with_params(fakes.POLICY_PARAMS.replace("  default:", "  other:"))
         self.assertTrue(any("alias `default`" in r for r in reasons))
+
+    def test_a_policy_without_models_has_the_engines_aliases_as_a_session_does(self):
+        self.assertEqual(self.with_params("shaper: orchestrator\n"), [])
+        self.assertEqual(c.params()["models"], c.PARAMS["models"])
 
 
 class MergeRefusesTest(LayeredSessionCase):

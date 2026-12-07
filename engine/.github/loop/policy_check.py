@@ -25,6 +25,8 @@ import session_context
 import session_inputs
 import session_startup
 
+PURPOSE = "policy check: policy script"      # what the check's runs are named: the owner tells them from an iteration's
+
 
 def unknown_params(cwd, activation):
     """Fields of `policy/params.yml` the engine does not read. It holds only the engine's knobs, those with a default in
@@ -110,7 +112,7 @@ def shaper(cwd, activation):
 
 def layer_rules(cwd, activation):
     """What the active `policy/layer-rules.py` refuses in the definitions of `cwd`. Raises PolicyScriptError."""
-    return it.policy_errors("layer-rules.py", resources.layer_facts(cwd, activation))
+    return it.policy_errors("layer-rules.py", resources.layer_facts(cwd, activation), purpose=PURPOSE)
 
 
 def script_outputs(cwd, activation):
@@ -137,7 +139,7 @@ def script_outputs(cwd, activation):
         own = os.path.join(resources.ROOT, "layer-rules.py")
         if os.path.isfile(own) and not (os.path.isfile(active) and filecmp.cmp(own, active, shallow=False)):
             # a changed `layer-rules.py` judges the next change: its answer is checked here, its verdict by `layer_rules` then
-            judged(it.policy_errors, "layer-rules.py", resources.layer_facts(".", activation))
+            judged(it.policy_errors, "layer-rules.py", resources.layer_facts(".", activation), PURPOSE)
         found += judged(shaper_output, staged or {}) or []
     return [] if check_results.planned() else list(dict.fromkeys(found))      # a script shaper's graph meets graph-rules again
 
@@ -148,7 +150,8 @@ def model_aliases(cwd, activation):
     start, so what the merge accepts starts."""
     own = c.load_yaml(os.path.join(cwd, resources.PARAMS))
     params = c.merged(c.PARAMS, own)
-    models = own["models"] if isinstance(own.get("models"), dict) else {}      # the policy's aliases replace the engine's
+    models = own["models"] if isinstance(own.get("models"), dict) else params["models"]     # as `common.params`: the policy's
+                                                                                            # aliases replace the engine's
     named = [("policymaker_session.model", params["policymaker_session"].get("model") or "default")]
     named += [("role `%s`" % role, p.get("model") or "default") for role, p in resources.role_profiles(cwd).items() if p.get("agent") is not False]
     return ["%s: %s" % (where, r) for where, alias in named for r in [model_alias.refusal(alias, models)] if r]
@@ -187,7 +190,7 @@ def trigger_output():
     """`policymaker-trigger.py` on the facts of the start of an iteration (`iteration_start.policymaker_due`)."""
     start.trigger_reason(it.run_policy_script("policymaker-trigger.py", {
         "iteration": 1, "no_progress": 0, "triggers": c.params()["policymaker_triggers"], "audit_changed": False,
-        "new_outboxes": [], "startup_pending": False}))
+        "new_outboxes": [], "startup_pending": False}, purpose=PURPOSE))
 
 
 def state_output():
@@ -195,7 +198,7 @@ def state_output():
     {path under `.session/`: value}; empty: no script."""
     out = it.run_policy_script("session-state.py", {
         "role": shaper_role() or "policymaker", "state": sample_state(), "outboxes": [], "full": True, "checkout": "",
-        "records": [], "reports": []}, max_bytes=session_context.STATE_BYTES)
+        "records": [], "reports": []}, max_bytes=session_context.STATE_BYTES, purpose=PURPOSE)
     if out is None:
         return {}
     files, loop_state = session_context.accepted(out)
@@ -208,7 +211,8 @@ def startup_output():
     out = it.run_policy_script("session-startup.py", {
         "role": shaper_role() or "policymaker", "model": "default", "limit": c.params()["startup_token_warning"],
         "shaper": True, "declared": None, "defaults": [], "fixed": sorted(documents), "documents": documents, "problems": [],
-        "contract": "", "prompt": "", "pending_notices": []}, max_bytes=session_startup.STARTUP_BYTES)
+        "contract": "", "prompt": "", "pending_notices": []}, max_bytes=session_startup.STARTUP_BYTES,
+        purpose=PURPOSE)
     if out is not None:
         session_startup.accepted(out, documents)
 
@@ -219,7 +223,7 @@ def graph_rules_output():
     if role:
         it.policy_errors("graph-rules.py", {
             "tasks": [{"id": "sample", "title": "A sample task", "role": role, "body": "A sample task."}], "ordered": False,
-            "taken": [], "roles": {name: profile["layer"] for name, profile in c.profiles().items()}})
+            "taken": [], "roles": {name: profile["layer"] for name, profile in c.profiles().items()}}, purpose=PURPOSE)
 
 
 def shaper_output(staged):
@@ -243,7 +247,7 @@ def shaper_output(staged):
                      % shlex.quote(profile["command"]))
         ceiling = c.params()["ceilings"]["job_minutes"]
         minutes = min(int(profile.get("timeout_minutes") or ceiling), ceiling)
-        out = check_results.run_bundle(bundle, minutes, "script shaper %s" % role, keep=check_results.HEAD)
+        out = check_results.run_bundle(bundle, minutes, "policy check: script shaper %s" % role, keep=check_results.HEAD)
     finally:
         shutil.rmtree(bundle, ignore_errors=True)
     code, text = check_results.script_output("shaper command", out, check_results.HEAD)

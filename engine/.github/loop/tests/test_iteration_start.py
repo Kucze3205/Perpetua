@@ -51,6 +51,15 @@ class DecisionInTheJobTest(StartCase):
         (x,) = self.hub.by_label(loop_status.LABEL)
         self.assertIn("Policymaker: not needed — no trigger is due", x["body"])
 
+    def test_the_policy_check_of_the_start_runs_in_the_job_not_in_tokenless_runs_of_its_own(self):
+        start.start_iteration()                       # iteration 0 at once: its check went to Tokenless runs
+        self.assertTrue(self.hub.policy_checks)
+        self.hub.policy_checks.clear()
+        self.finish(0)
+        self.assertEqual(it.iteration_number(it.open_iteration()), 1)
+        self.assertTrue(self.hub.decided_checks)
+        self.assertEqual(self.hub.policy_checks, [])
+
     def test_a_skipped_policymaker_leaves_the_record_and_the_failed_streak_as_they_were(self):
         self.first()
         self.finish(1)
@@ -84,7 +93,7 @@ class DecisionInTheJobTest(StartCase):
             if n == 0:
                 self.set_script("print('hello')\n")
             closed(n, issue)
-        with mock.patch.object(start, "after_close", break_the_rule):
+        with mock.patch.object(start, "after_close", break_the_rule), self.past_the_check():
             self.w.session(self.task_issue("t0"), files={"src/t0.txt": "t0"})
         self.assertEqual(self.record(0)["status"], "closed")
         self.assertEqual(self.hub.decided, [TRIGGER])
@@ -172,7 +181,7 @@ class OnlyTheJobOutputsCountTest(StartCase):
         with mock.patch.dict(os.environ, {"START_PLAN": facts, "GITHUB_OUTPUT": outputs, "RUNNER_TEMP": rt}):
             start.prepare()
         planned = fakes.outputs_of(outputs)
-        self.assertEqual((planned["start"], planned["count"]), ("true", "1"))
+        self.assertEqual((planned["start"], planned["count"]), ("true", "5"))     # the policy check's four, the trigger
         # a job that ran foreign code uploads its own result next to the facts: the decision job's download no longer matches
         with open(os.path.join(facts, "results.json"), "w", encoding="utf-8") as fh:
             fh.write('{"reason": "planted"}\n')

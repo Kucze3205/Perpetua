@@ -104,6 +104,10 @@ fix (`policy_hold.hold`, one request per `ref`, so the next starts open no more)
 passes the next start closes the request (`policy_hold.release`) and opens the iteration, with nothing asked of the owner. A check
 that could not run because GitHub or the tokenless job failed is an outage, not a policy error: no request, no iteration, the next
 start tries again. `hold` and `release` are not tied to this check: a rollback of `policy/` can hold with its own `ref`.
+The check's policy scripts run with the trigger in *Decide whether the Policymaker runs* (`policy_hold.plan`, recorded by
+`iteration_start.prepare`), not in Tokenless runs of their own; its runs are named `policy check: ...` wherever they run.
+A policy script whose answer the check sees wrong on its sample facts holds the start for the owner; one wrong only on the
+real facts fails the iteration and rolls `policy/` back, as before.
 
 Open working assumption (not a decision, #416): the owner's manual edit of `policy/params.yml` on the default branch is checked
 only at the start of an iteration, not at the push. A check at the push, if the owner wants one, is a separate change; nothing

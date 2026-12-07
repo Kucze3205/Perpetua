@@ -2,8 +2,8 @@
 
 - `prepare` (GitHub token; at the end of "Take in results" and of "Check the loop", when `START_PLAN` says the jobs that
   start an iteration follow): when an iteration is due to start, or the goal gate after one closed, it walks the code the
-  start walks under `check_results.planning`: `policy/policymaker-trigger.py` on the engine's facts and the goal gate's
-  command are recorded, not run. `check_results.ship` packs them, pinned by digest. Job outputs: `start`, and `count`,
+  start walks under `check_results.planning`: the policy check's scripts (`policy_hold.plan`), `policy/policymaker-trigger.py`
+  on the engine's facts and the goal gate's command are recorded, not run. `check_results.ship` packs them, pinned by digest. Job outputs: `start`, and `count`,
   `minutes`, `digest` of the bundle.
 - "Decide whether the Policymaker runs" (`permissions: {}`, no secret, no checkout): `check_results.run` runs them; what
   they printed goes only to its job output `results`.
@@ -95,6 +95,7 @@ def prepare():
     with check_results.planning(os.path.join(root, "bundles")) as plan:
         try:
             if n is not None:
+                policy_hold.plan()                  # the check goes first at the start too (a lost start skips it: unused then)
                 policymaker_due(n)
             if goal is not None:
                 check_goal(goal)

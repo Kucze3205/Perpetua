@@ -100,7 +100,8 @@ class PolicyScriptTest(Flow):
         good = open(self.SCRIPT, encoding="utf-8").read()
         fakes.sh(self.w.loop, 'git', 'tag', '-f', 'setup-baseline')
         self.set_script(body)
-        start.start_iteration()
+        with self.past_the_check():
+            start.start_iteration()
         self.assertEqual(it.read_json(it.record_path(0))["status"], "failed")
         c.sync_main()
         self.assertEqual(open(self.SCRIPT, encoding="utf-8").read(), good)             # rolled back

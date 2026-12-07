@@ -139,10 +139,12 @@ class FakeHub:
         # what the next tokenless job does wrong instead: "no-artifact" (never ran), "no-stdout" (its command never started),
         # "timeout" (no exit code), "failed"
         self.tokenless_fault = None
-        self.check_fault = None             # the same for the policy check's run of `policy/layer-rules.py`
+        self.check_fault = None             # the same for the policy check's runs (`policy_check.PURPOSE`, a script shaper's)
+        self.policy_checks = []             # the purposes of the policy check's Tokenless runs: not among the commands under test
         self.dispatch_refused = False       # GitHub refuses every dispatch (after the engine's retries)
         self.checked = []                   # the purposes of the bundles "Check the results" ran (and left a result of), in order
         self.decided = []                   # the same for "Decide whether the Policymaker runs"
+        self.decided_checks = []            # the policy check's bundles that job ran (kept out of `decided`)
         self.limit = (True, None)           # what "Check the usage limit" finds: (limited, reset)
 
     def ts(self):
@@ -262,7 +264,8 @@ class FakeHub:
 
     def run_tokenless(self, bundle, timeout_minutes, purpose="command", poll=15):
         """The tokenless job: runs the bundle's `run.sh` in a clean environment and returns the output directory."""
-        if "layer-rules.py" in purpose:     # the policy check at every start: its own fault, and not one of the commands under test
+        if purpose.startswith("policy check:"):     # the check at a start or a merge: its own fault, not a command under test
+            self.policy_checks.append(purpose)
             fault, self.check_fault = self.check_fault, None
         else:
             self.tokenless.append(sorted(os.listdir(bundle)))
@@ -570,7 +573,8 @@ class World:
                 got, plan = {}, []
             self.started = (planned, got)
             ran = json.loads(got.get("results") or "{}")
-            self.hub.decided.extend(x["purpose"] for x in plan if x["digest"] in ran)
+            self.hub.decided.extend(x["purpose"] for x in plan if x["digest"] in ran and not x["purpose"].startswith("policy check:"))
+            self.hub.decided_checks.extend(x["purpose"] for x in plan if x["digest"] in ran and x["purpose"].startswith("policy check:"))
             results = got.get("results", "")
         if self.start_jobs == "lost":
             return

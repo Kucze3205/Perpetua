@@ -46,6 +46,15 @@ def alias_of(i, role, p):
     return (p.get("model") if role == "policymaker" else c.label_value(c.label_names(i), "model:") or p.get("model")) or "default"
 
 
+def parked_pair(i):
+    """The provider + model a parked session ran on: its resume starts on them, whatever its alias names by now (a new alias
+    is for the next sessions). None: the session is not parked, or nothing was recorded."""
+    f = c.report_fields(i["number"])
+    if f.get("status") == "paused" and f.get("model") and f.get("provider") in session_provider.PROVIDERS:
+        return {"provider": f["provider"], "model": f["model"]}
+    return None
+
+
 def session_options(i, role, p):
     """Execution parameters shared by prep and the startup recheck. ValueError: the session's model alias names no
     provider + model pair this loop has (`model_alias`)."""
@@ -53,7 +62,7 @@ def session_options(i, role, p):
     ceil = c.params()["ceilings"]
     lim = json.loads(c.marker(i["body"], "limits") or "{}")
     agent = p.get("agent") is not False
-    chosen = model_alias.resolve(alias_of(i, role, p)) if agent else {"provider": "", "model": ""}
+    chosen = (parked_pair(i) or model_alias.resolve(alias_of(i, role, p))) if agent else {"provider": "", "model": ""}
     effort = p["effort"] if role == "policymaker" else c.label_value(labels, "effort:") or p.get("effort") or "medium"
     cfg = c.cfg()
     gate_min = int(cfg["gate"].get("timeout_minutes") or 0) if cfg["gate"]["kind"] == "script" else 0

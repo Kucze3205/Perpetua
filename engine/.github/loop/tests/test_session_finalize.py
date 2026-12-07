@@ -27,6 +27,7 @@ class EpilogueTest(SessionCase):
 
     def test_a_subscription_limit_parks_the_session_and_starts_the_clock(self):
         n = self.issue()
+        self.hub.limit = (True, c.now() + timedelta(hours=2))
         self.w.session(n, report=False, exit_code="1", result=self.limit_result())
         f = self.hub.report(n)
         self.assertEqual((f["status"], f["attempts"]), ("paused", "1"))
@@ -60,6 +61,51 @@ class EpilogueTest(SessionCase):
         c.LAUNCHED.clear()
         watchdog.watch_parked()
         self.assertEqual(self.hub.dispatched[-1][1]["issue"], n)
+
+    def limit_without_time(self):
+        n = self.issue()
+        self.hub.limit = (True, None)
+        self.w.session(n, report=False, exit_code="1", result={"type": "result", "is_error": True, "result": "You've hit your session limit"})
+        return n
+
+    def test_a_limit_without_a_reset_time_parks_without_a_clock(self):
+        n = self.limit_without_time()
+        f = self.hub.report(n)
+        self.assertEqual(f["status"], "paused")
+        self.assertNotIn("resume_after", f)
+        self.assertIn("blocked:rate-limit", self.hub.issues[n]["_labels"])
+        self.assertNotIn(("resume.yml", {"issue": n}), self.hub.dispatched)
+
+    def test_a_park_without_a_time_resumes_once_when_the_probe_says_free(self):
+        n = self.limit_without_time()
+        self.hub.finish_runs()
+        c.LAUNCHED.clear()
+        before = len(self.hub.dispatched)
+        with patch.object(watchdog.session_provider.claude_provider, "probe_limit", return_value=(True, None)):
+            watchdog.watch_parked()
+        self.assertEqual(len(self.hub.dispatched), before)         # still limited: no resume
+        self.assertTrue(watchdog.commitments())                    # and the loop is still waiting for it
+        with patch.object(watchdog.session_provider.claude_provider, "probe_limit", return_value=(False, None)):
+            watchdog.watch_parked()
+        self.assertEqual([d for d in self.hub.dispatched[before:] if d[0] == "session.yml"], [("session.yml", {"issue": n, "role": "worker"})])
+
+    def test_a_probe_that_learns_the_reset_sets_the_clock_instead(self):
+        n = self.limit_without_time()
+        reset = c.now() + timedelta(hours=2)
+        before = len(self.hub.dispatched)
+        with patch.object(watchdog.session_provider.claude_provider, "probe_limit", return_value=(True, reset)):
+            watchdog.watch_parked()
+        self.assertEqual(self.hub.report(n)["resume_after"], c.iso(reset))
+        self.assertEqual(self.hub.dispatched[before:], [("resume.yml", {"issue": n})])
+
+    def test_a_park_with_a_time_in_the_future_is_not_probed_or_resumed(self):
+        n = self.issue()
+        self.w.session(n, report=False, exit_code="1", result=self.limit_result())
+        c.update_report(n, {"resume_after": c.iso(c.now() + timedelta(hours=3))})
+        before = len(self.hub.dispatched)
+        with patch.object(watchdog.session_provider.claude_provider, "probe_limit", side_effect=AssertionError("probed")):
+            watchdog.watch_parked()
+        self.assertEqual(len(self.hub.dispatched), before)
 
     def test_the_parked_time_is_accounted_for_on_the_next_run(self):
         n = self.issue()
@@ -339,7 +385,7 @@ class EpilogueTest(SessionCase):
         self.w.push_main({"policy/params.yml": fakes.POLICY_PARAMS + "limits:\n  fix_rounds: 99\n  successor_generations: 99\n"
                           "  merge_conflict_retries: -4\n  backoff_hours: [1, 500]\n"}, "policy tunes the limits")
         c.sync_main()
-        self.assertEqual(c.limits(), {"fix_rounds": 5, "successor_generations": 5, "backoff_hours": [1, 72]})
+        self.assertEqual(c.limits(), {"fix_rounds": 5, "successor_generations": 5})
 
     def test_a_verification_job_that_returns_nothing_costs_no_fix_round(self):
         n = self.issue(body="## Goal\nx\n## Verification\n`true`\n")

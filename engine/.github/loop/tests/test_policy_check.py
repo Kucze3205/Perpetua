@@ -1,4 +1,5 @@
 """The policy check: does this `policy/` work with this engine. One check, its rules pluggable, run on any tree."""
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import iteration as it
 import iteration_start as start
 import merge
 import policy_check
+import provider_models
 import session_context
 from session_fixtures import LayeredSessionCase
 
@@ -373,6 +375,40 @@ class ModelAliasesTest(PolicyCheckCase):
         self.assertEqual(c.params()["models"], c.PARAMS["models"])
 
 
+class ProviderModelsTest(PolicyCheckCase):
+    """A provider's list of the models it has now, as the last of its sessions kept it (`provider_models`)."""
+
+    def keep(self, models):
+        self.w.write(self.w.loop, provider_models.PATH, json.dumps({"claude": {"models": models, "changed_at": "2030-01-01T00:00:00Z"}}))
+
+    def test_an_alias_on_a_model_outside_its_providers_list_is_refused_where_a_role_uses_it(self):
+        self.keep(["claude-opus-5-5", "claude-haiku-4-5"])          # the worker's `default` is claude-sonnet-5-5
+        reasons = [r for r in policy_check.reasons(self.w.loop) if r.startswith("role `worker`")]
+        self.assertEqual(len(reasons), 1, reasons)
+        for named in ("alias `default`", "model `claude-sonnet-5-5`", "provider `claude`", "2030-01-01T00:00:00Z"):
+            self.assertIn(named, reasons[0])
+
+    def test_an_alias_on_a_listed_model_passes(self):
+        self.keep(["claude-sonnet-5-5", "claude-opus-5-5"])
+        self.assertEqual(policy_check.reasons(self.w.loop), [])
+
+    def test_a_provider_without_a_list_is_not_checked(self):
+        self.keep(None)
+        self.assertEqual(self.with_params(fakes.POLICY_PARAMS.replace("claude-sonnet-5-5", "claude-ghost-1")), [])
+
+    def test_an_alias_no_role_names_is_not_checked(self):
+        self.keep(["claude-sonnet-5-5", "claude-opus-5-5"])
+        self.assertEqual(self.with_params(fakes.POLICY_PARAMS.replace("efforts:", "  old: {provider: claude, model: claude-2}\nefforts:")), [])
+
+    def test_the_policymakers_session_check_gives_the_same_reason(self):
+        self.keep(["claude-haiku-4-5"])
+        result = subprocess.run([sys.executable, os.path.join(fakes.LOOP_DIR, "policy_check.py"), "--session"], cwd=self.w.loop,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("model `claude-sonnet-5-5`", result.stdout)
+        self.assertEqual(result.stdout.splitlines(), policy_check.session_reasons(self.w.loop))
+
+
 class CommandTest(PolicyCheckCase):
     """The command the Policymaker's session runs: the reasons as text lines, exit 0 when the check passes, 1 when it does not."""
 
@@ -427,6 +463,17 @@ class MergeRefusesTest(LayeredSessionCase):
         self.assertEqual(result["result"], "invalid-resources")
         self.assertIn("alias `ghost`", result["detail"])
         self.assertNotIn("ghost", self.w.origin_file("policy/params.yml"))
+
+    def test_a_policymaker_change_moving_a_role_to_a_model_its_provider_does_not_list_is_refused(self):
+        self.w.push_main({provider_models.PATH: json.dumps({"claude": {"models": ["claude-sonnet-5-5"], "changed_at": "2030-01-01T00:00:00Z"}})},
+                         "a Claude session kept its list")
+        c.sync_main()
+        n = self.issue("policymaker")
+        self.w.branch(n, {"policy/params.yml": fakes.POLICY_PARAMS.replace("orchestrator", "worker") + "policymaker_session:\n  model: opus\n"})
+        result = merge.merge_branch(n, "policymaker", self.hub.issue(n), boundary=True)
+        self.assertEqual(result["result"], "invalid-resources")
+        self.assertIn("model `claude-opus-5-5`", result["detail"])
+        self.assertNotIn("policymaker_session", self.w.origin_file("policy/params.yml"))
 
 
 if __name__ == "__main__":

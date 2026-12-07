@@ -18,6 +18,7 @@ import owner_requests as requests
 import policy_apply
 import policy_inputs
 import policymaker_session
+import provider_models
 import release_assets
 import session_artifact
 import session_provider
@@ -197,7 +198,7 @@ def note_startup_budget(n, policy_results):
 def epilogue(n, artifact, baseline, digest, policy_results):
     """The epilogue job, on a fresh runner: first the verdict of the policy scripts' job (`POLICY_OK`, `POLICY_ERROR`, `POLICY_DIGEST`
     and its artifact `policy_results`: a refusal is the policy's fault, or GitHub's and a retry) and of the session job's check
-    of the provider's credential (`CREDENTIAL`, an HTTP status: a dead one is an outage) and of its model (`MODEL_UNAVAILABLE`); then takes the session's results
+    of the provider's credential (`CREDENTIAL`, an HTTP status: a dead one is an outage) and of its model (`MODEL_UNAVAILABLE`), keeping the provider's list of models it got (`MODELS`); then takes the session's results
     in (`receive`) and the results of "Check the results" only from that job's output (`CHECKS_RESULTS`, `check_results.accept`),
     and finalizes."""
     env = os.environ.get
@@ -207,6 +208,10 @@ def epilogue(n, artifact, baseline, digest, policy_results):
     if why:             # GitHub's failure: the session is tried again, the iteration and the sessions beside it go on
         watchdog.stage_failed(n, why)
         return
+    try:            # what the credential check got from the provider (`provider_models`): kept for the next ones
+        provider_models.record(n, env("PROVIDER"), env("MODELS"), env("MODELS_AT"))
+    except (Exception, SystemExit) as error:      # a list not kept is a merge check skipped, never a session lost
+        c.say("session #%s: the provider's models could not be kept: %s" % (n, error))
     if env("CREDENTIAL") in ("401", "403"):      # the session job's check of the provider's credential: the agent never started
         watchdog.dead_credential(n, session_provider.get(env("PROVIDER")), env("CREDENTIAL"))
     if env("MODEL_UNAVAILABLE") == "true":       # the provider's word before the agent started (agent.sh)

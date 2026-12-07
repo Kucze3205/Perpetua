@@ -9,15 +9,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 import fakes
 from fakes import HERE, common as c
 import example_provider
+import iteration_start as start
 import session_fixtures as sessions
 import session_provider
 import session_record
 import session_start
 
-PARAMS = fakes.POLICY_PARAMS.replace("models:\n", "models:\n  example: {provider: example, model: example-model-1}\n  gone: {provider: example, model: example-gone}\n")
+PARAMS = fakes.POLICY_PARAMS.replace("models:\n", "models:\n  example: {provider: example, model: example-model-1}\n  gone: {provider: example, model: example-gone}\n"
+                                    "  retired: {provider: example, model: example-retired}\n")
 NEVER = '#!/bin/sh\ntouch "$RUNNER_TEMP/claude-called"\nexit 1\n'          # Claude Code must not be called
 
 
@@ -54,7 +58,8 @@ class OwnerProviderCase(sessions.SessionCase):
         staged = fakes.stage_session(n, work, trusted, through_epilogue=True)
         env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], EXAMPLE_TOKEN=token)
         provider = os.path.join(trusted, "provider.sh")
-        code = subprocess.run(["bash", provider, "credential"], env=env, capture_output=True, text=True).stdout.strip()
+        step = self.credential_step(provider, env, rt)
+        code = step["code"]
         log = ""
         if code not in ("401", "403"):
             env.update(WORK=work, KIND=s["kind"], ISSUE=str(n), AGENT_TIMEOUT="1", MODEL=s["model"], EFFORT=s["effort"],
@@ -69,9 +74,21 @@ class OwnerProviderCase(sessions.SessionCase):
             return got[0], got[1] if len(got) > 1 else ""
         self.w.limit_job = limit_job
         os.environ.update(PROVIDER=s["provider"], MODEL=s["model"], ALIAS=s["alias"], EFFORT=s["effort"], CREDENTIAL=code,
+                          MODELS=step.get("models", ""), MODELS_AT=step.get("models_at", ""),
                           MODEL_UNAVAILABLE="true" if os.path.exists(os.path.join(rt, "model-unavailable")) else "")      # "Note how the agent ended"
         self.w.epilogue(n, work, rt, staged)
         return s, rt, log
+
+    def credential_step(self, provider, env, rt):
+        """The step "Check the credential" of session.yml, run as it is written there: its outputs."""
+        with open(os.path.join(fakes.ENGINE, ".github", "workflows", "session.yml"), encoding="utf-8") as fh:
+            step = next(x for x in yaml.safe_load(fh)["jobs"]["session"]["steps"] if x.get("id") == "credential")
+        out = os.path.join(rt, "github-output")
+        os.makedirs(rt, exist_ok=True)
+        open(out, "w", encoding="utf-8").close()
+        subprocess.run(["bash", "-c", step["run"].replace('"$RUNNER_TEMP/trusted/provider.sh"', '"%s"' % provider)],
+                       env=dict(env, RUNNER_TEMP=rt, GITHUB_OUTPUT=out), check=True, capture_output=True)
+        return dict(line.split("=", 1) for line in Path(out).read_text().splitlines())
 
 
 class OwnerProviderTest(OwnerProviderCase):
@@ -153,6 +170,75 @@ class OwnerProviderTest(OwnerProviderCase):
         n = self.issue(labels=["model:example"])
         self.play(n)
         self.assertFalse(os.path.exists(os.path.join(self.w.tmp, "rt-%s" % n, "model-unavailable")))
+
+
+class ModelListTest(OwnerProviderCase):
+    """The Example provider lists the models it has now (`provider.sh models`); its token `nolist` makes the listing fail."""
+
+    def test_a_model_outside_the_list_ends_a_regular_role_before_the_cli_runs(self):
+        n = self.issue(labels=["model:retired"])          # the provider's own `model` check would let it start
+        self.play(n)
+        self.assertFalse(Path(self.w.tmp, "rt-%s" % n, "example-prompt").exists())
+        f = self.hub.report(n)
+        self.assertEqual((f["status"], f["cause"]), ("blocked", "start:model-unavailable"))
+        self.assertIn("`example-retired`", self.hub.prose(n))
+
+    def test_without_a_list_the_start_is_the_providers_own_check(self):
+        n = self.issue(labels=["model:retired"])
+        self.play(n, token="nolist")
+        self.assertTrue(Path(self.w.tmp, "rt-%s" % n, "example-prompt").exists())
+        self.assertEqual(self.hub.report(n)["status"], "done")
+
+    def test_the_list_a_session_got_is_kept_with_the_check_that_saw_it(self):
+        n = self.issue(labels=["model:example"])
+        self.play(n)
+        kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
+        self.assertEqual(kept["example"]["models"], ["example-model-1", "example-model-2", "example-gone"])
+        self.assertRegex(kept["example"]["changed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertNotIn("claude", kept)                  # no Claude session ran: nothing was checked
+
+    def test_the_same_list_again_changes_nothing_on_main(self):
+        self.play(self.issue(labels=["model:example"]))
+        self.play(self.issue(labels=["model:example"]))
+        self.play(self.issue(labels=["model:example"]), token="nolist")      # the list goes
+        self.play(self.issue(labels=["model:example"]), token="nolist")      # still none
+        log = subprocess.run(["git", "log", "--format=%s", "main", "--", ".github/loop/data/provider-models.json"],
+                             cwd=self.w.origin, capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertEqual(len(log), 2, log)                # it appeared, then it went: one commit each
+
+    def test_a_listing_that_failed_drops_the_list_it_had(self):
+        self.play(self.issue(labels=["model:example"]))
+        self.play(self.issue(labels=["model:example"]), token="nolist")
+        kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
+        self.assertIsNone(kept["example"]["models"])
+        self.assertTrue(kept["example"]["changed_at"])
+
+    def test_a_policymaker_on_a_model_outside_the_list_starts_on_the_default_model(self):
+        self.w.push_main({"policy/params.yml": PARAMS + "policymaker_session: {model: retired}\n"},"the Policymaker's model is retired")
+        c.sync_main()
+        n = self.hub.create_issue("P", "b", labels=["role:policymaker", "loop:iteration 1"])
+        self.play(n)
+        work = sorted(Path(self.w.tmp).glob("stagework*"))[-1]
+        self.assertEqual(json.loads(Path(work, ".session", "model-unavailable.json").read_text()),
+                         {"alias": "retired", "provider": "example", "model": "example-retired"})
+        self.assertEqual(Path(work, "src", "example.txt").read_text(), "written by the Example CLI on example-model-2\n")
+
+    def test_a_dead_credential_keeps_the_list_it_had(self):
+        self.play(self.issue(labels=["model:example"]))
+        with self.assertRaises(SystemExit):
+            self.play(self.issue(labels=["model:example"]), token="dead")
+        kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
+        self.assertEqual(kept["example"]["models"], ["example-model-1", "example-model-2", "example-gone"])
+
+    def test_the_policymaker_sees_every_providers_list_and_when_it_changed(self):
+        self.play(self.issue(labels=["model:example"]))
+        pol = start.start_policymaker(1, "the owner asked")
+        work = self.work()
+        fakes.stage_session(pol, work, os.path.join(self.w.tmp, "pol-trusted"))
+        seen = json.loads(Path(work, ".session", "loop-state.json").read_text(encoding="utf-8"))["provider_models"]
+        self.assertEqual(seen["example"]["models"], ["example-model-1", "example-model-2", "example-gone"])
+        self.assertTrue(seen["example"]["changed_at"])
+        self.assertEqual(seen["claude"], {"models": None, "changed_at": None})      # no Claude session has asked yet
 
 
 if __name__ == "__main__":

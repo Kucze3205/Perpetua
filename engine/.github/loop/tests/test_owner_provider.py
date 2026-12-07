@@ -189,20 +189,29 @@ class ModelListTest(OwnerProviderCase):
         self.assertTrue(Path(self.w.tmp, "rt-%s" % n, "example-prompt").exists())
         self.assertEqual(self.hub.report(n)["status"], "done")
 
-    def test_the_list_a_session_got_is_kept_with_the_time_of_the_check(self):
+    def test_the_list_a_session_got_is_kept_with_the_check_that_saw_it(self):
         n = self.issue(labels=["model:example"])
         self.play(n)
         kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
         self.assertEqual(kept["example"]["models"], ["example-model-1", "example-model-2", "example-gone"])
-        self.assertRegex(kept["example"]["checked_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertRegex(kept["example"]["changed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertNotIn("claude", kept)                  # no Claude session ran: nothing was checked
+
+    def test_the_same_list_again_changes_nothing_on_main(self):
+        self.play(self.issue(labels=["model:example"]))
+        self.play(self.issue(labels=["model:example"]))
+        self.play(self.issue(labels=["model:example"]), token="nolist")      # the list goes
+        self.play(self.issue(labels=["model:example"]), token="nolist")      # still none
+        log = subprocess.run(["git", "log", "--format=%s", "main", "--", ".github/loop/data/provider-models.json"],
+                             cwd=self.w.origin, capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertEqual(len(log), 2, log)                # it appeared, then it went: one commit each
 
     def test_a_listing_that_failed_drops_the_list_it_had(self):
         self.play(self.issue(labels=["model:example"]))
         self.play(self.issue(labels=["model:example"]), token="nolist")
         kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
         self.assertIsNone(kept["example"]["models"])
-        self.assertTrue(kept["example"]["checked_at"])
+        self.assertTrue(kept["example"]["changed_at"])
 
     def test_a_policymaker_on_a_model_outside_the_list_starts_on_the_default_model(self):
         self.w.push_main({"policy/params.yml": PARAMS + "policymaker_session: {model: retired}\n"},"the Policymaker's model is retired")
@@ -221,15 +230,15 @@ class ModelListTest(OwnerProviderCase):
         kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
         self.assertEqual(kept["example"]["models"], ["example-model-1", "example-model-2", "example-gone"])
 
-    def test_the_policymaker_sees_every_providers_list_and_when_it_was_checked(self):
+    def test_the_policymaker_sees_every_providers_list_and_when_it_changed(self):
         self.play(self.issue(labels=["model:example"]))
         pol = start.start_policymaker(1, "the owner asked")
         work = self.work()
         fakes.stage_session(pol, work, os.path.join(self.w.tmp, "pol-trusted"))
         seen = json.loads(Path(work, ".session", "loop-state.json").read_text(encoding="utf-8"))["provider_models"]
         self.assertEqual(seen["example"]["models"], ["example-model-1", "example-model-2", "example-gone"])
-        self.assertTrue(seen["example"]["checked_at"])
-        self.assertEqual(seen["claude"], {"models": None, "checked_at": None})      # no Claude session has asked yet
+        self.assertTrue(seen["example"]["changed_at"])
+        self.assertEqual(seen["claude"], {"models": None, "changed_at": None})      # no Claude session has asked yet
 
 
 if __name__ == "__main__":

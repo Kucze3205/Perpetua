@@ -282,7 +282,7 @@ class ProviderModelsTest(PolicyCheckCase):
     """A provider's list of the models it has now, as the last of its sessions kept it (`provider_models`)."""
 
     def keep(self, models):
-        self.w.write(self.w.loop, provider_models.PATH, json.dumps({"claude": {"models": models, "checked_at": "2030-01-01T00:00:00Z"}}))
+        self.w.write(self.w.loop, provider_models.PATH, json.dumps({"claude": {"models": models, "changed_at": "2030-01-01T00:00:00Z"}}))
 
     def test_an_alias_on_a_model_outside_its_providers_list_is_refused_where_a_role_uses_it(self):
         self.keep(["claude-opus-5-5", "claude-haiku-4-5"])          # the worker's `default` is claude-sonnet-5-5
@@ -368,7 +368,7 @@ class MergeRefusesTest(LayeredSessionCase):
         self.assertNotIn("ghost", self.w.origin_file("policy/params.yml"))
 
     def test_a_policymaker_change_moving_a_role_to_a_model_its_provider_does_not_list_is_refused(self):
-        self.w.push_main({provider_models.PATH: json.dumps({"claude": {"models": ["claude-sonnet-5-5"], "checked_at": "2030-01-01T00:00:00Z"}})},
+        self.w.push_main({provider_models.PATH: json.dumps({"claude": {"models": ["claude-sonnet-5-5"], "changed_at": "2030-01-01T00:00:00Z"}})},
                          "a Claude session kept its list")
         c.sync_main()
         n = self.issue("policymaker")

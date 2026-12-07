@@ -220,10 +220,11 @@ A provider gives the engine:
   or the agent runs there. The agent's start is held to the list: a model outside it is unavailable, as when
   `provider.sh model` says so (a regular role's task ends `blocked`, `start:model-unavailable`; the Policymaker starts on
   the provider's default model), and the CLI does not run. The list leaves the job as its outputs, and *Take in results*
-  keeps it with the time of the check in `.github/loop/data/provider-models.json` (`provider_models.py`): every session
-  of the provider refreshes it, and a listing that failed leaves the provider without a list. The policy check refuses an
+  keeps it in `.github/loop/data/provider-models.json` (`provider_models.py`): every session of the provider asks again,
+  but the file changes only when the answer does (a new list, a changed one, or none any more: a listing that failed
+  leaves the provider without a list), and `changed_at` is the check that first saw the answer it holds. The policy check refuses an
   alias a role names whose model is not on its provider's kept list, at the merge of `policy/` and in the Policymaker's
-  session, and the Policymaker sees every provider's list (or `null`) and its time in `.session/loop-state.json`
+  session, and the Policymaker sees every provider's list (or `null`) and its `changed_at` in `.session/loop-state.json`
   (`provider_models`). A provider without a list gets no such check at the merge; its sessions' start still asks it.
 
 `session_provider.py` lists the exact names. The staged `settings.json`, `mcp.json` and `tools` are in Claude Code's

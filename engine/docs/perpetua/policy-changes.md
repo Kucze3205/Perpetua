@@ -32,4 +32,5 @@ application of their policy changes and orders. The evaluator role owns evaluato
 the Policymaker cannot write evaluator files directly.
 
 Rollback does not read these entries: it restores the commit the last closed iteration
-recorded in `policy.commit_end`.
+recorded in `policy.commit_end`, or the last engine update when that commit is older
+(see [rollback](managed-resources.md#layered-activation-and-recovery)).

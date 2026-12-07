@@ -93,6 +93,20 @@ class UpdateTest(unittest.TestCase):
         git(self.loop, "commit", "-qam", "local")
         self.assertEqual(json.loads(self.run_script("merge", self.engine))["status"], "up-to-date")
 
+    def test_the_published_update_leaves_the_mark_the_engine_reads_as_its_rollback_boundary(self):
+        self.record_base()
+        self.release()
+        self.run_script("merge", self.engine)
+        git(self.loop, "commit", "-qm", "Perpetua engine update 1.0.0 -> 1.1.0")
+        self.assertEqual(self.run_script("mark"), git(self.loop, "rev-parse", "HEAD"))
+        with open(os.path.join(REAL_ENGINE, ".github", "loop", "policy_rollback.py"), encoding="utf-8") as fh:
+            name = re.search(r'^MARK = "([^"]+)"', fh.read(), re.M).group(1)
+        self.assertEqual(git(self.loop, "rev-list", "-n", "1", name), git(self.loop, "rev-parse", "HEAD"))
+        write(self.loop, "policy/params.yml", "shaper: orchestrator\n")
+        git(self.loop, "commit", "-qam", "the next update")
+        self.run_script("mark")
+        self.assertEqual(git(self.loop, "rev-list", "-n", "1", name), git(self.loop, "rev-parse", "HEAD"))     # it moves
+
     def test_a_loop_without_the_branch_is_refused(self):
         r = subprocess.run([sys.executable, SCRIPT, "merge", self.engine], cwd=self.loop, capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)

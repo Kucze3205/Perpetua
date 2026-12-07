@@ -10,6 +10,7 @@ only real collisions become conflicts.
   engine_update.py merge ENGINE_DIR                merge into the work tree; prints a JSON report
   engine_update.py check                           policy check of the merged tree, repairing what its rules can; prints a
                                                    JSON report, exits 1 while a refusal is left
+  engine_update.py mark                            tag HEAD (the published update) as the last engine update; prints it
 
 `merge` leaves the result staged and uncommitted, with conflict markers in the files it lists. It never pushes.
 A loop without `perpetua/engine` cannot be merged: snapshot its setup copy onto that branch first.
@@ -24,6 +25,7 @@ BRANCH = "perpetua/engine"
 IDENTITY = {"GIT_AUTHOR_NAME": "Perpetua", "GIT_AUTHOR_EMAIL": "perpetua@users.noreply.github.com",
             "GIT_COMMITTER_NAME": "Perpetua", "GIT_COMMITTER_EMAIL": "perpetua@users.noreply.github.com"}
 DEFINITIONS = ("execution/", "policy/", "engine.yml", "goal/")   # a change needs a new setup-baseline
+MARK = "engine-update"      # the engine's rollback of policy/ never goes back past this commit (policy_rollback.MARK)
 
 
 def git(*args, env=None, check=True):
@@ -104,6 +106,12 @@ def check():
     return result
 
 
+def mark():
+    """Tag HEAD, the update as published on the default branch, as the last engine update; returns the commit."""
+    git("tag", "-f", MARK, "HEAD")
+    return rev(MARK)
+
+
 def main(argv):
     if len(argv) >= 2 and argv[0] == "snapshot":
         print(snapshot(argv[1], parent=rev("origin/" + BRANCH) or rev(BRANCH)))
@@ -113,6 +121,8 @@ def main(argv):
         report = check()
         print(json.dumps(report, indent=2))
         sys.exit(1 if report["reasons"] else 0)
+    elif argv[:1] == ["mark"]:
+        print(mark())
     else:
         sys.exit(__doc__)
 

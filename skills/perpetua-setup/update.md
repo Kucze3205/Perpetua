@@ -57,9 +57,12 @@ Commit as `Perpetua engine update <from> → <to>` with the resolved conflicts a
 git switch <default> && git merge --ff-only perpetua/update && git push origin <default>
 git push origin <snapshot>:refs/heads/perpetua/engine
 git branch -d perpetua/update && git push origin --delete perpetua/update
+python3 SKILL_DIR/engine_update.py mark && git push -f origin engine-update
 ```
 
-If the default branch moved meanwhile, rebase `perpetua/update` onto it and re-run step 5 before merging. Without push to the default branch, the owner merges `perpetua/update` and pushes the snapshot line.
+`mark` tags the published update (HEAD of the default branch) `engine-update`: the engine never rolls `policy/` back to a state older than it, so a field the update removed cannot come back. A loop without the tag falls back to `setup-baseline`.
+
+If the default branch moved meanwhile, rebase `perpetua/update` onto it and re-run step 5 before merging. Without push to the default branch, the owner merges `perpetua/update` and pushes the snapshot line, then runs the `mark` line on the default branch at the merged update.
 
 ## 8. Baseline and restart
 
@@ -69,4 +72,4 @@ Restore `AUTOPILOT` to the value from step 2. If it is `on`, run `gh workflow ru
 
 ## 9. Report
 
-Versions from → to; merged paths by group; each repair of `check` (field, value, reason); each conflict and how it was resolved; workflow changes; tests run, failed and skipped; whether the baseline moved; the `AUTOPILOT` state.
+Versions from → to; merged paths by group; each repair of `check` (field, value, reason); each conflict and how it was resolved; workflow changes; tests run, failed and skipped; whether the baseline moved; the commit `engine-update` marks; the `AUTOPILOT` state.

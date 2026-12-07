@@ -103,7 +103,7 @@ branch (`policy_hold.start_ok`). A failing check opens no iteration and opens on
 fix (`policy_hold.hold`, one request per `ref`, so the next starts open no more); the iterations stay held, and once the check
 passes the next start closes the request (`policy_hold.release`) and opens the iteration, with nothing asked of the owner. A check
 that could not run because GitHub or the tokenless job failed is an outage, not a policy error: no request, no iteration, the next
-start tries again. `hold` and `release` are not tied to this check: a rollback of `policy/` can hold with its own `ref`.
+start tries again. `hold` and `release` are not tied to this check: a refused rollback of `policy/` holds with its own `ref` (see below).
 The check's policy scripts run with the trigger in *Decide whether the Policymaker runs* (`policy_hold.plan`, recorded by
 `iteration_start.prepare`), not in Tokenless runs of their own; its runs are named `policy check: ...` wherever they run.
 A policy script whose answer the check sees wrong on its sample facts holds the start for the owner; one wrong only on the
@@ -141,6 +141,16 @@ same candidate and retain their gate requirements.
 
 Rollback restores both roots and accepted evaluator paths from the last closed
 iteration's commit, or `setup-baseline` before the first closed iteration. It
+never goes back past the last engine update (`policy_rollback.target`): when that
+commit is older than the update, the target is the update's own state, marked by
+the `engine-update` tag the update procedure leaves (`engine_update.py mark`); a
+loop without the tag keeps `setup-baseline` as its boundary. The target must pass
+the policy check on its own tree (`policy_rollback.passes`). One that does not is
+not rolled back to: nothing changes on the default branch, and the iterations hold
+with one owner request (`policy_hold.hold`, its ref carrying the policy revision
+of the moment). The next start that finds `policy/` changed and passing the check
+closes it and opens the iteration; the owner closing it lets the iterations start
+on `policy/` as it is. It
 restores deleted definitions and removes newly added definitions, retaining
 products, reports and Git history. Quiet time, consecutive failed
 Policymaker sessions and owner-wait accounting retain their existing rules. A third trigger: an iteration closed

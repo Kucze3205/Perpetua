@@ -157,6 +157,17 @@ class StageTest(SessionCase):
         hook = json.loads(read(os.path.join(trusted, "settings.json")))
         self.assertIn("remaining.py", hook["hooks"]["PostToolUse"][0]["hooks"][0]["command"])
 
+    def test_the_policymaker_gets_the_policy_check_and_only_the_policymaker(self):
+        n = self.issue(role="policymaker")
+        trusted = os.path.join(self.w.tmp, "trusted-policymaker")
+        fakes.stage_session(n, self.work(), trusted)
+        for f in ("policy_check.py", "common.py", "iteration.py"):
+            self.assertTrue(os.path.exists(os.path.join(trusted, f)), f)
+        n = self.issue(role="worker")
+        trusted = os.path.join(self.w.tmp, "trusted-worker")
+        fakes.stage_session(n, self.work(), trusted)
+        self.assertFalse(os.path.exists(os.path.join(trusted, "policy_check.py")))
+
     def test_machine_preparation_is_the_script_of_policy(self):
         n = self.issue()
         trusted = os.path.join(self.w.tmp, "trusted-none")

@@ -89,7 +89,8 @@ the rules that need the tokenless job (`NEEDS_GITHUB`).
 The engine checks the structure of the catalog (valid YAML, role names, one profile per role, no `layer` field, no links,
 no Policymaker profile in a layer) and the shaper: `shaper` in `policy/params.yml` must name a role with an execution
 profile and a complete skill (or, for `agent: false`, a `command`); outside setup it is never unset. Which layer a role
-belongs to is `policy/layer-rules.py`: the engine writes the catalog as facts, the script runs in the tokenless job and
+belongs to is `policy/layer-rules.py`: the engine writes the catalog as facts, the script runs in the tokenless job (the
+Policymaker's session runs the same script on its own machine for the policy check, `policy_check.py`; the merge decides) and
 prints `{"errors": [...]}` (at most 20 strings of 300 characters). The shipped script requires `audit`, `evaluator` and the
 verifier in the policy layer and refuses a skill directory in the wrong or both layers. A change to `execution/` or
 `policy/` merges only if the engine and the script, run from the active `policy/`, find no error; a change to the script

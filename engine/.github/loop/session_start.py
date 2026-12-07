@@ -221,6 +221,10 @@ def stage(n, work, trusted, bundle):
     provider = session_provider.get(options["provider"])
     for f in ("agent.sh", "remaining.py", "session_artifact.py") + provider.FILES:
         shutil.copy(".github/loop/" + f, trusted)
+    if role == "policymaker":        # the policy check (`policy_check.py`) runs in its session, beside its modules
+        for f in os.listdir(".github/loop"):
+            if f.endswith(".py"):
+                shutil.copy(".github/loop/" + f, trusted)
     shutil.copy(".github/loop/" + provider.SCRIPT, os.path.join(trusted, "provider.sh"))
     # Machine preparation is policy: `policy/prepare.sh` of the accepted tree (none: nothing to prepare).
     prepare = os.path.join(resources.ROOT, "prepare.sh")

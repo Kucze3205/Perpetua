@@ -1,6 +1,8 @@
 """The policy check: does this `policy/` work with this engine. One check, its rules pluggable, run on any tree."""
 import os
 import shutil
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -267,6 +269,32 @@ class ModelAliasesTest(PolicyCheckCase):
     def test_a_policy_without_models_has_the_engines_aliases_as_a_session_does(self):
         self.assertEqual(self.with_params("shaper: orchestrator\n"), [])
         self.assertEqual(c.params()["models"], c.PARAMS["models"])
+
+
+class CommandTest(PolicyCheckCase):
+    """The command the Policymaker's session runs: the reasons as text lines, exit 0 when the check passes, 1 when it does not."""
+
+    def command(self):
+        return subprocess.run([sys.executable, os.path.join(fakes.LOOP_DIR, "policy_check.py"), "--session"], cwd=self.w.loop,
+                              capture_output=True, text=True)
+
+    def test_a_passing_tree_exits_zero(self):
+        result = self.command()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_an_unreadable_params_file_is_one_refused_line(self):
+        self.w.write(self.w.loop, "policy/params.yml", "shaper: [unclosed\n")
+        result = self.command()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        self.assertIn("params", result.stdout)
+
+    def test_a_refused_tree_exits_one_and_prints_the_same_reasons_as_the_check(self):
+        self.w.write(self.w.loop, "policy/params.yml", fakes.POLICY_PARAMS + "context:\n  foo: 1\n")
+        result = self.command()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.splitlines(), policy_check.session_reasons(self.w.loop))
+        self.assertIn("`context.foo`", result.stdout)
 
 
 class MergeRefusesTest(LayeredSessionCase):

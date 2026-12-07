@@ -131,6 +131,52 @@ class LimitSnapshotTest(unittest.TestCase):
         self.assertIsNone(self.limits(["{broken", {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": "x"}}}}]))
 
 
+class ModelListTest(unittest.TestCase):
+    """#465: the models Claude has now are the ids `GET /v1/models` answers (#440); no list when the answer is not one complete page."""
+    def asked(self, reply, token="t"):
+        """What `models()` gives when the provider answers `reply` (a body, or an exception it raises)."""
+        urlopen = mock.patch.object(claude_provider.urllib.request, "urlopen",
+                                    **({"side_effect": reply} if isinstance(reply, Exception) else {"return_value": io.BytesIO(reply)}))
+        with mock.patch.dict(os.environ, {claude_provider.CREDENTIAL: token}), urlopen as called:
+            got = claude_provider.models()
+        return got, called
+
+    @staticmethod
+    def page(ids=fakes.CLAUDE_LIST_440, **more):
+        return json.dumps(dict({"data": [{"type": "model", "id": i} for i in ids], "has_more": False}, **more)).encode()
+
+    def test_the_ids_the_answer_lists_are_the_list_in_its_order(self):
+        got, called = self.asked(self.page())
+        self.assertEqual(got, list(fakes.CLAUDE_LIST_440))
+        self.assertIn("/v1/models", called.call_args[0][0].full_url)
+
+    def test_without_a_credential_nothing_is_asked(self):
+        got, called = self.asked(AssertionError("no call"), token="")
+        self.assertIsNone(got)
+        called.assert_not_called()
+
+    def test_a_failed_or_partial_answer_is_no_list(self):
+        http = lambda code: urllib.error.HTTPError("u", code, "m", {}, io.BytesIO(b"{}"))
+        for reply in (http(401), http(429), OSError("down"), b"not json", self.page(has_more=True), self.page(ids=[]),
+                      json.dumps({"data": "claude-x"}).encode(), json.dumps({"models": []}).encode()):
+            self.assertIsNone(self.asked(reply)[0], reply)
+
+    def test_the_script_prints_one_id_per_line_or_nothing(self):
+        def said(answer):
+            out = io.StringIO()
+            with mock.patch.object(claude_provider, "models", return_value=answer), contextlib.redirect_stdout(out):
+                code = claude_provider.main(["claude_provider.py", "models"])
+            return code, out.getvalue()
+        self.assertEqual(said(["claude-a", "claude-b"]), (0, "claude-a\nclaude-b\n"))
+        self.assertEqual(said(None), (1, ""))
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("python3"), "needs bash and python3 (the session machines)")
+    def test_the_shell_half_answers_models_and_a_missing_credential_gives_no_list(self):
+        env = {k: v for k, v in os.environ.items() if k != claude_provider.CREDENTIAL}
+        r = subprocess.run(["bash", os.path.join(LOOP_DIR, "claude_provider.sh"), "models"], env=env, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
+
+
 CLAUDE = re.compile(r"claude|anthropic", re.I)
 
 

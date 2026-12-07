@@ -15,8 +15,8 @@ A provider is a Python module (the engine's half) and a shell script (its half o
   status of its credential (200 alive, 401 dead, 403 revoked, anything else unknown: the agent does not start on 401 or
   403), `SCRIPT limit` is the engine's own check of a usage limit, run on a fresh machine after an agent that ended with
   an error (`true RESET`, `true` or `false`; RESET as 2030-01-02T03:04:05Z: only this parks the session, and it sets the
-  clock), `SCRIPT model NAME` prints `unavailable` when the provider does not know the model (retired, gone from the
-  subscription: for Claude an HTTP 404; a usage limit is not that) and anything else when it does or cannot tell. It
+  clock), `SCRIPT model NAME` prints `unavailable` when the provider does not know the model (retired or unknown: for
+  Claude an HTTP 404; a usage limit is not that) and anything else when it does or cannot tell. It
   runs in the session job where the credential is, before the agent starts (`agent.sh`). Optionally `SCRIPT models`
   prints the models it has now, one per line, exit 0 (anything else: it has no list now); it runs in the credential
   check, and the engine holds the agent's start, the policy check and the Policymaker's view to it (`provider_models`). `SCRIPT run` runs the whole session (model `$MODEL`, effort `$EFFORT`, `$MAX_TURNS`, `$AGENT_TIMEOUT` minutes,

@@ -83,22 +83,35 @@ class UpdateTest(unittest.TestCase):
                      ".github/workflows/routed-proof.yml"):
             write(self.loop, path, "routed\n")
         write(self.loop, ".github/loop/tests/test_role_runtime.py", "import role_runtime\n")
+        write(self.loop, ".github/loop/tests/test_routed_session.py", "PATH = '.github/loop/runtime_entry.py'\n")
         write(self.loop, ".github/loop/tests/test_labview.py", "import labview\n")
         write(self.loop, ".github/loop/labview.py", "x = 1\n")
         write(self.loop, ".github/workflows/session.yml", "run: python3 .github/loop/runtime_entry.py\n")
+        write(self.loop, ".github/workflows/evaluator-readiness.yml", "env: {LOOP_BROKER_INTEGRATION: '1'}\n")
         git(self.loop, "add", "-A")
         git(self.loop, "commit", "-qm", "the routed fork")
         self.release()
         report = json.loads(self.run_script("merge", self.engine))
         self.assertEqual(report["routed"], {
             "removed": [".github/loop/cloud-providers.json", ".github/loop/role_runtime.py",
-                        ".github/loop/tests/test_role_runtime.py", ".github/loop/tool_broker.py", ".github/workflows/routed-proof.yml"],
-            "references": [".github/workflows/session.yml"]})
+                        ".github/loop/tests/test_role_runtime.py", ".github/loop/tests/test_routed_session.py",
+                        ".github/loop/tool_broker.py", ".github/workflows/routed-proof.yml"],
+            "references": [".github/workflows/evaluator-readiness.yml", ".github/workflows/session.yml"]})
         for path in report["routed"]["removed"]:
             self.assertFalse(os.path.exists(os.path.join(self.loop, path)), path)
         self.assertEqual(git(self.loop, "status", "--porcelain", "--", ".github/loop/role_runtime.py"), "D  .github/loop/role_runtime.py")
         for path in (".github/loop/labview.py", ".github/loop/tests/test_labview.py", ".github/workflows/session.yml"):
             self.assertTrue(os.path.exists(os.path.join(self.loop, path)), path)
+
+    def test_a_loop_not_on_the_routed_fork_keeps_its_own_files_of_the_same_names(self):
+        self.record_base()
+        write(self.loop, ".github/loop/credential_store.py", "mine\n")
+        git(self.loop, "add", "-A")
+        git(self.loop, "commit", "-qm", "local")
+        self.release()
+        report = json.loads(self.run_script("merge", self.engine))
+        self.assertEqual(report["routed"], {"removed": [], "references": []})
+        self.assertEqual(read(self.loop, ".github/loop/credential_store.py"), "mine\n")
 
     def test_a_collision_is_reported_with_markers(self):
         self.record_base()

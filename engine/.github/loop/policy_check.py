@@ -22,8 +22,8 @@ import iteration_start as start
 import managed_resources as resources
 import model_alias
 import session_context
-import session_provider
 import session_inputs
+import session_provider
 import session_startup
 
 PURPOSE = "policy check: policy script"      # what the check's runs are named: the owner tells them from an iteration's
@@ -184,7 +184,7 @@ def migrate_models(cwd):
     it was; only where it is set changes. A bare-model alias becomes a `claude` pair. A model id in
     `policymaker_session.model` becomes the alias of that model (a new alias, named like the id, when none has it); so does
     the Policymaker's model of the old `engine.yml` when the policy names none, and `engine.yml` loses it and the owner
-    ceilings. The routed fork's `routing.tasks` moves first (`migrate_routing`). What cannot be edited line by line (an inline `models: {..}`) stays, and the rule keeps refusing it."""
+    ceilings. The routed fork's `routing.tasks` moves before the Policymaker's model (`migrate_routing`). What cannot be edited line by line (an inline `models: {..}`) stays, and the rule keeps refusing it."""
     fixes, legacy = drop_legacy_engine_yml(cwd)
     path = os.path.join(cwd, resources.PARAMS)
     data = c.load_yaml(path)
@@ -237,8 +237,8 @@ def alias_of(lines, models, entry, whose, fixes):
 
 def migrate_routing(cwd, lines, tasks, models, named, fixes):
     """The routed fork's `routing.tasks` (decision #406) in the shape of the engine: each class's first candidate of a
-    provider this loop has becomes a model alias, which the roles of that class name in their profiles (a role without a
-    class of its own is in `default`) and the Policymaker in `policymaker_session.model`; the class leaves the params. The
+    provider this loop has becomes a model alias, which the roles of that class name in their profiles (a role of the
+    catalog without a class of its own is in `default`) and the Policymaker in `policymaker_session.model`; the class leaves the params. The
     other candidates are dropped, each named in the class's fix: a session runs on one provider to its end, and only the
     owner adds a provider. A class with no such candidate leaves its roles as they are. Returns (models, named)."""
     roles = {role: p for role, p in resources.role_profiles(cwd).items() if p.get("agent") is not False}

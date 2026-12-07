@@ -35,6 +35,9 @@ ROUTED_MODULES = ("role_runtime", "tool_broker", "provider_adapter", "provider_c
                   "cloud_probe", "runtime_entry", "runtime_checkpoint", "runtime_store", "credential_store")
 ROUTED = tuple(".github/loop/%s.py" % m for m in ROUTED_MODULES) + (
     ".github/loop/cloud-providers.json", ".github/workflows/routed-proof.yml", ".github/workflows/credential-maintenance.yml")
+ROUTED_MARK = ".github/loop/role_runtime.py"      # a loop on the fork has it
+ROUTED_SETTINGS = ("context_ceilings", "LOOP_BROKER_INTEGRATION")     # what the fork reads besides `provider_pool`; the policy
+                                                                    # check, which removes them from engine.yml, names them too
 
 
 def git(*args, env=None, check=True):
@@ -103,15 +106,18 @@ def merge(engine_dir):
 
 
 def drop_routed(conflicts):
-    """Remove the routed fork from the merged tree (staged): {"removed": its paths, "references": the other files under
-    `.github/` that still name one of its modules, which the update edits by hand}."""
+    """Remove the routed fork from the merged tree (staged), when the loop is on it (its `role_runtime.py` is there):
+    {"removed": the fork's files and every test naming one of its modules, "references": the other files under `.github/`
+    that still name one of them or its settings, which the update edits by hand}. Another loop: nothing."""
+    if not git("ls-files", "--", ROUTED_MARK):
+        return {"removed": [], "references": []}
     words = r"\b(%s)\b" % "|".join(ROUTED_MODULES)
-    tests = git("grep", "-lE", r"^\s*(import|from)\s+%s" % words, "--", ".github/loop/tests/", check=False).split()
+    tests = git("grep", "-lE", words, "--", ".github/loop/tests/", check=False).split()
     removed = sorted(p for p in set(git("ls-files", "--", *ROUTED).split()) | set(tests) if p not in conflicts)
     if removed:
         git("rm", "-q", "--", *removed)
-    refs = git("grep", "-lE", words, "--", ":(glob).github/**/*.py", ":(glob).github/**/*.yml", ":(glob).github/**/*.sh",
-               check=False).split()
+    refs = git("grep", "-lE", r"\b(%s)\b" % "|".join(ROUTED_MODULES + ROUTED_SETTINGS), "--", ":(glob).github/**/*.py",
+               ":(glob).github/**/*.yml", ":(glob).github/**/*.sh", ":(exclude).github/loop/policy_check.py", check=False).split()
     return {"removed": removed, "references": sorted(refs)}
 
 

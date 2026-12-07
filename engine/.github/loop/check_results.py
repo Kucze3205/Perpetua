@@ -75,7 +75,7 @@ def write_out(entry):
 @contextlib.contextmanager
 def local_runs():
     """Run the bundles on this machine instead of in a Tokenless run, while the context lasts: for the Policymaker's session,
-    which holds no token and has no job to send them to (`policy_check`). Nothing is recorded or shipped."""
+    which holds no GitHub token and has no job to send them to (`policy_check`). Nothing is recorded or shipped."""
     _local.append(True)
     try:
         yield

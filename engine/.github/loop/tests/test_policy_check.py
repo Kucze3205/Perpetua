@@ -282,6 +282,13 @@ class CommandTest(PolicyCheckCase):
         result = self.command()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_an_unreadable_params_file_is_one_refused_line(self):
+        self.w.write(self.w.loop, "policy/params.yml", "shaper: [unclosed\n")
+        result = self.command()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        self.assertIn("params", result.stdout)
+
     def test_a_refused_tree_exits_one_and_prints_the_same_reasons_as_the_check(self):
         self.w.write(self.w.loop, "policy/params.yml", fakes.POLICY_PARAMS + "context:\n  foo: 1\n")
         result = self.command()

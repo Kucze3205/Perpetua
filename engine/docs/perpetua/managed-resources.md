@@ -98,6 +98,17 @@ applies from the next change. Invalid output is not an error list: it fails the 
 Likewise `policy/graph-rules.py`, when present, adds task-graph rules: facts `{tasks, ordered, taken, roles}`, answer
 `{"errors": [...]}`. It runs only for a graph the engine accepted, so policy can refuse more and never less.
 
+**The check at the start of an iteration.** Every start that would open an iteration first runs the policy check on the default
+branch (`policy_hold.start_ok`). A failing check opens no iteration and opens one owner request listing the reasons and what to
+fix (`policy_hold.hold`, one request per `ref`, so the next starts open no more); the iterations stay held, and once the check
+passes the next start closes the request (`policy_hold.release`) and opens the iteration, with nothing asked of the owner. A check
+that could not run because GitHub or the tokenless job failed is an outage, not a policy error: no request, no iteration, the next
+start tries again. `hold` and `release` are not tied to this check: a rollback of `policy/` can hold with its own `ref`.
+
+Open working assumption (not a decision, #416): the owner's manual edit of `policy/params.yml` on the default branch is checked
+only at the start of an iteration, not at the push. A check at the push, if the owner wants one, is a separate change; nothing
+here prevents it.
+
 ## Layered activation and recovery
 
 A layered revision has a `layered-v1:` identity over both managed roots and the

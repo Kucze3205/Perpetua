@@ -28,6 +28,15 @@ DEFINITIONS = ("execution/", "policy/", "engine.yml", "goal/")   # a change need
 MARK = "engine-update"      # the engine's rollback of policy/ never goes back past this commit (policy_rollback.MARK)
 
 
+# The routed fork of ConnectWithLabview (decision #406): its own session runtime, tool broker, provider adapters, pool and
+# credentials, which the engine never had. A three-way merge keeps them as the loop's own additions; the update removes
+# them, with every test that imports one of them.
+ROUTED_MODULES = ("role_runtime", "tool_broker", "provider_adapter", "provider_contract", "provider_pool", "provider_rpc",
+                  "cloud_probe", "runtime_entry", "runtime_checkpoint", "runtime_store", "credential_store")
+ROUTED = tuple(".github/loop/%s.py" % m for m in ROUTED_MODULES) + (
+    ".github/loop/cloud-providers.json", ".github/workflows/routed-proof.yml", ".github/workflows/credential-maintenance.yml")
+
+
 def git(*args, env=None, check=True):
     r = subprocess.run(["git", *args], capture_output=True, text=True, env=env)
     if check and r.returncode:
@@ -84,12 +93,26 @@ def merge(engine_dir):
             break
         conflicts.append(line.strip())
     git("read-tree", "-m", "-u", "HEAD", merged)
+    report["routed"] = drop_routed(conflicts)
     changed = git("diff", "--cached", "--name-only", "HEAD").split()
     report.update(status="conflicts" if conflicts else "merged", conflicts=sorted(set(conflicts)),
                   workflows=[p for p in changed if p.startswith(".github/workflows/")],
                   definitions=[p for p in changed if p.startswith(DEFINITIONS)],
                   engine=[p for p in changed if not p.startswith((".github/workflows/",) + DEFINITIONS)])
     return report
+
+
+def drop_routed(conflicts):
+    """Remove the routed fork from the merged tree (staged): {"removed": its paths, "references": the other files under
+    `.github/` that still name one of its modules, which the update edits by hand}."""
+    words = r"\b(%s)\b" % "|".join(ROUTED_MODULES)
+    tests = git("grep", "-lE", r"^\s*(import|from)\s+%s" % words, "--", ".github/loop/tests/", check=False).split()
+    removed = sorted(p for p in set(git("ls-files", "--", *ROUTED).split()) | set(tests) if p not in conflicts)
+    if removed:
+        git("rm", "-q", "--", *removed)
+    refs = git("grep", "-lE", words, "--", ":(glob).github/**/*.py", ":(glob).github/**/*.yml", ":(glob).github/**/*.sh",
+               check=False).split()
+    return {"removed": removed, "references": sorted(refs)}
 
 
 def check():

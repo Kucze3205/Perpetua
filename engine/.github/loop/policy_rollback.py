@@ -7,64 +7,58 @@ check cannot see a field whose meaning changed, so the boundary holds whatever t
 
 The target must pass the policy check on its own tree. One that does not is not rolled back to: the iterations hold for the
 owner (`policy_hold`) under a ref that carries the policy revision they held at, so the hold lasts while `policy/` stays
-the one that failed, and a changed `policy/` that passes the check releases it at the next start (`held`).
+the one that failed (`held`).
 """
-import shutil
-import tempfile
-
 import common as c
 import iteration as it
 import managed_resources as resources
+import merge
 import owner_requests as requests
 import policy_check
 import policy_hold
 
 MARK = "engine-update"          # the commit of the last engine update on the default branch
-REF = "rollback-target-"        # + the policy revision on main when the rollback was refused
+REF = "rollback-refused-"       # + the policy revision on the default branch when the rollback was refused
 
 
-def commit(name):
-    return c.git(".", "rev-list", "-n", "1", name, check=False).stdout.strip() or None
+def resolve(ref):
+    return c.git(".", "rev-list", "-n", "1", ref, check=False).stdout.strip() or None
 
 
-def target(last):
-    """The state to return to: `last` (the commit in which the last iteration closed, None: none closed) unless it is older
-    than the boundary (MARK, else `setup-baseline`), which is then the target. None: nothing to return to."""
-    boundary = commit(MARK) or commit("setup-baseline")
-    if last and (not boundary or c.git(".", "merge-base", "--is-ancestor", boundary, last, check=False).returncode == 0):
-        return last
+def target(last_closed):
+    """The state to return to: `last_closed` (the commit in which the last iteration closed; None: none closed) unless it is
+    older than the boundary (MARK, else `setup-baseline`), which is then the target. None: nothing to return to."""
+    boundary = resolve(MARK) or resolve("setup-baseline")
+    if last_closed and (not boundary or c.git(".", "merge-base", "--is-ancestor", boundary, last_closed, check=False).returncode == 0):
+        return last_closed
     return boundary
 
 
-def passes(target, why):
-    """Whether the definitions at `target` pass the policy check; when not, the iterations hold with the reasons. A check that
-    could not run (`check_results.TokenlessUnavailable`) raises: nothing is rolled back and the failure is tried again."""
-    tree = tempfile.mkdtemp(prefix="rollback-target-")
-    try:
-        c.git(".", "worktree", "add", "-q", "--detach", tree, target)
+def refused(target, why):
+    """Whether the definitions at `target` fail the policy check; when they do, the iterations hold with the reasons. The rules
+    that run policy scripts (`policy_check.NEEDS_GITHUB`) are left out: each would be a Tokenless run inside the job that
+    rolls back, and the next start runs the whole check on what the rollback leaves (`policy_hold.start_ok`)."""
+    with merge.Tree(target) as tree:
         try:
-            reasons = policy_check.reasons(tree)
+            reasons = policy_check.reasons(tree, skip=policy_check.NEEDS_GITHUB)
         except (ValueError, it.PolicyScriptError) as e:
             reasons = ["the policy cannot be read: %s" % e]
-    finally:
-        c.git(".", "worktree", "remove", "--force", tree, check=False)
-        shutil.rmtree(tree, ignore_errors=True)
     if reasons:
         policy_hold.hold(REF + resources.revision(), "policy/ cannot be rolled back", reasons + [
             "The engine would have returned `execution/` and `policy/` to %s, which fails the check above, because: %s." % (target[:8], why)],
             "Fix `policy/` on the default branch so that it works (the iteration failed on it). Closing this request instead "
             "lets the iterations start on `policy/` as it is.")
-    return not reasons
+    return bool(reasons)
 
 
 def held():
     """Whether a refused rollback holds the iterations: its request is open and `policy/` is still the one it was refused on.
-    The caller has seen the current policy pass the check, so a rollback hold on any other policy is released."""
+    A refused rollback's request on any other `policy/` is released: the start checks the changed policy on its own."""
     current, hold = REF + resources.revision(), False
     for x in requests.open_requests():
         ref = c.marker(x["body"] or "", "request-ref") or ""
         if ref == current:
             hold = True
         elif ref.startswith(REF):
-            c.close_issue(x["number"], "completed")
+            policy_hold.release(ref)
     return hold

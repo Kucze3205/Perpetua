@@ -5,6 +5,7 @@ import fakes
 from fakes import common as c, iteration as it
 import iteration_start as start
 import owner_requests as requests
+import policy_hold
 import policy_rollback
 from flow_fixtures import Flow
 
@@ -72,6 +73,15 @@ class BoundaryTest(RollbackCase):
         self.assertTrue(it.revert_policy("test"))
         self.assertEqual(self.w.origin_file("policy/params.yml"), good)
 
+    def test_a_loop_without_the_mark_does_not_go_back_past_a_moved_setup_baseline(self):
+        self.close_iteration_zero(OLD_FIELD)
+        self.w.push_main({"policy/params.yml": fakes.POLICY_PARAMS}, "an older engine update, the baseline moved with it")
+        c.sync_main()
+        fakes.sh(self.w.loop, "git", "tag", "-f", "setup-baseline")
+        self.break_policy()
+        self.assertTrue(it.revert_policy("test"))
+        self.assertEqual(self.w.origin_file("policy/params.yml"), fakes.POLICY_PARAMS)
+
 
 class TargetCheckTest(RollbackCase):
     def failed_rollback(self):
@@ -105,6 +115,16 @@ class TargetCheckTest(RollbackCase):
         self.assertEqual(self.holds(), [])
         self.assertEqual(c.issue(hold["number"])["state"], "closed")
         self.assertIsNotNone(self.open_iteration())
+
+    def test_a_fix_that_still_fails_the_check_leaves_one_request_the_starts_own(self):
+        self.failed_rollback()
+        (hold,) = self.holds()
+        self.w.push_main({"policy/params.yml": fakes.POLICY_PARAMS + "limts:\n  fix_rounds: 2\n"}, "the owner's fix, with a typo")
+        start.start_iteration()
+        self.assertIsNone(self.open_iteration())
+        self.assertEqual(c.issue(hold["number"])["state"], "closed")
+        (left,) = requests.open_requests()                                 # the start's own hold, on the policy as it is
+        self.assertEqual(c.marker(left["body"], "request-ref"), policy_hold.REF)
 
     def test_the_owner_closing_the_request_lets_the_iterations_start_on_the_current_policy(self):
         self.failed_rollback()

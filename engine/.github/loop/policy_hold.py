@@ -55,6 +55,8 @@ def start_ok():
             c.say("a rollback of policy/ was refused and policy/ has not changed since: no iteration started")
             return False
         return True
+    if policy_rollback.held():          # its request already asks the owner to fix this policy
+        return False
     hold(REF, "The policy does not work with this engine", reasons,
          "Fix `policy/` on the default branch as each reason says (for example remove the field it names from `policy/params.yml`).")
     return False

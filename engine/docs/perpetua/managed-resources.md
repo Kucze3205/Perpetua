@@ -145,12 +145,13 @@ never goes back past the last engine update (`policy_rollback.target`): when tha
 commit is older than the update, the target is the update's own state, marked by
 the `engine-update` tag the update procedure leaves (`engine_update.py mark`); a
 loop without the tag keeps `setup-baseline` as its boundary. The target must pass
-the policy check on its own tree (`policy_rollback.passes`). One that does not is
-not rolled back to: nothing changes on the default branch, and the iterations hold
-with one owner request (`policy_hold.hold`, its ref carrying the policy revision
-of the moment). The next start that finds `policy/` changed and passing the check
-closes it and opens the iteration; the owner closing it lets the iterations start
-on `policy/` as it is. It
+the policy check on its own tree (`policy_rollback.refused`; the rules that run
+policy scripts are left to the next start, which checks what the rollback left).
+One that does not is not rolled back to: nothing changes on the default branch,
+and the iterations hold with one owner request (`policy_hold.hold`, its ref
+carrying the policy revision of the moment). The next start that finds `policy/`
+changed closes it and checks the changed policy as any start does; the owner
+closing it lets the iterations start on `policy/` as it is. It
 restores deleted definitions and removes newly added definitions, retaining
 products, reports and Git history. Quiet time, consecutive failed
 Policymaker sessions and owner-wait accounting retain their existing rules. A third trigger: an iteration closed

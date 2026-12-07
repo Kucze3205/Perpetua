@@ -759,14 +759,14 @@ def run_gate(cand, base, ctx):
 def revert_policy(why):
     """Return `execution/` and `policy/` (and the evaluator paths) to the state in which the last iteration closed, never past the last engine update (`policy_rollback`),
     open a notice for the owner. Does nothing when the tree is already there, or when that state fails the policy check (the iterations hold for the owner)."""
-    import policy_rollback
+    import policy_rollback          # it imports this module
     c.sync_main()
     target = policy_rollback.target((last_closed() or {}).get("policy", {}).get("commit_end"))
     if not target:
         c.open_outage("cannot roll back policy/", "Nothing to return to: no closed iteration and no `setup-baseline` tag. Reason: %s." % why,
                       "Restore `policy/` by hand to a state you trust.")
         return False
-    if resources.revision() == resources.revision(target) or not policy_rollback.passes(target, why):
+    if resources.revision() == resources.revision(target) or policy_rollback.refused(target, why):
         return False
     cur = open_iteration()
     n = iteration_number(cur) if cur else None

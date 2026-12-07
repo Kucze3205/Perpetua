@@ -30,6 +30,7 @@ def parse(text):
 
 
 def kept():
+    """What the default branch keeps: {provider: {"models", "checked_at"}}, empty when nothing is kept or it cannot be read."""
     text = c.safe_read(".", PATH)
     try:
         data = json.loads(text) if text else {}
@@ -52,7 +53,7 @@ def lists():
 
 def record(n, provider, models, checked_at):
     """Keep what session n's credential check got from `provider` (`MODELS`, `MODELS_AT` of the session job): a list, or no
-    list when the provider gave none. Nothing when the check did not run (a script session, a dead credential's job)."""
+    list when the provider gave none. Nothing when the check did not run (a script session, a credential that is not alive)."""
     if provider not in session_provider.PROVIDERS or not checked_at or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", checked_at):
         return
     for attempt in range(5):

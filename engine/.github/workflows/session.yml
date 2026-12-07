@@ -281,13 +281,16 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           case "$code" in 401|403) echo dead=true >> "$GITHUB_OUTPUT" ;; esac
           # the models the provider has now, when it lists them (`provider.sh models`): the agent's start checks its model
-          # against them, and "Take in results" keeps them for the policy check and the Policymaker (`provider_models.py`)
-          if [ "$code" = 200 ] && bash "$RUNNER_TEMP/trusted/provider.sh" models > "$RUNNER_TEMP/provider-models" 2>/dev/null; then
-            echo "models=$(tr '\n' ' ' < "$RUNNER_TEMP/provider-models")" >> "$GITHUB_OUTPUT"
-          else
-            rm -f "$RUNNER_TEMP/provider-models"
+          # against them, and "Take in results" keeps them for the policy check and the Policymaker (`provider_models.py`).
+          # Only a live credential asks; a listing that fails or prints no name is no list.
+          if [ "$code" = 200 ]; then
+            names=$(bash "$RUNNER_TEMP/trusted/provider.sh" models 2>/dev/null | tr -s '[:space:]' '\n' | grep -v '^$') || names=""
+            if [ -n "$names" ]; then
+              printf '%s\n' "$names" > "$RUNNER_TEMP/provider-models"
+              echo "models=$(printf '%s' "$names" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+            fi
+            echo "models_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           fi
-          echo "models_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - name: Install ${{ needs.prep.outputs.tool }} ${{ needs.prep.outputs.tool_version }}
         if: needs.prep.outputs.kind == 'agent' && steps.credential.outputs.dead != 'true'
         env:

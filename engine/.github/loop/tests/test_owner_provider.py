@@ -85,7 +85,7 @@ class OwnerProviderCase(sessions.SessionCase):
             step = next(x for x in yaml.safe_load(fh)["jobs"]["session"]["steps"] if x.get("id") == "credential")
         out = os.path.join(rt, "github-output")
         os.makedirs(rt, exist_ok=True)
-        open(out, "w").close()
+        open(out, "w", encoding="utf-8").close()
         subprocess.run(["bash", "-c", step["run"].replace('"$RUNNER_TEMP/trusted/provider.sh"', '"%s"' % provider)],
                        env=dict(env, RUNNER_TEMP=rt, GITHUB_OUTPUT=out), check=True, capture_output=True)
         return dict(line.split("=", 1) for line in Path(out).read_text().splitlines())
@@ -203,6 +203,23 @@ class ModelListTest(OwnerProviderCase):
         kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
         self.assertIsNone(kept["example"]["models"])
         self.assertTrue(kept["example"]["checked_at"])
+
+    def test_a_policymaker_on_a_model_outside_the_list_starts_on_the_default_model(self):
+        self.w.push_main({"policy/params.yml": PARAMS + "policymaker_session: {model: retired}\n"},"the Policymaker's model is retired")
+        c.sync_main()
+        n = self.hub.create_issue("P", "b", labels=["role:policymaker", "loop:iteration 1"])
+        self.play(n)
+        work = sorted(Path(self.w.tmp).glob("stagework*"))[-1]
+        self.assertEqual(json.loads(Path(work, ".session", "model-unavailable.json").read_text()),
+                         {"alias": "retired", "provider": "example", "model": "example-retired"})
+        self.assertEqual(Path(work, "src", "example.txt").read_text(), "written by the Example CLI on example-model-2\n")
+
+    def test_a_dead_credential_keeps_the_list_it_had(self):
+        self.play(self.issue(labels=["model:example"]))
+        with self.assertRaises(SystemExit):
+            self.play(self.issue(labels=["model:example"]), token="dead")
+        kept = json.loads(self.w.origin_file(".github/loop/data/provider-models.json"))
+        self.assertEqual(kept["example"]["models"], ["example-model-1", "example-model-2", "example-gone"])
 
     def test_the_policymaker_sees_every_providers_list_and_when_it_was_checked(self):
         self.play(self.issue(labels=["model:example"]))

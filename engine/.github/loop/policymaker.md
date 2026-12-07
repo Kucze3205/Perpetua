@@ -69,11 +69,10 @@ a role without an execution profile, a complete skill or a `command`, and your s
 
 ## Checking your policy
 
-Before you end the session, check that the engine would run what you wrote without refusing it. Run your policy scripts
-with `python3` on a facts file in the format their docstrings describe, and check each prints the object the engine
-expects; run a script shaper's command and check its `.session/tasks.json` against the task-graph rules of the
-protocol (roles with profiles, aliases and efforts from the params, ceilings, at most 50 tasks). This checks structure,
-not what model sessions will produce. Whatever you miss fails the iteration that runs it and calls you back.
+Before you end the session, check that the engine would run what you wrote without refusing it. The engine's policy
+check runs your policy scripts and a script shaper's command on facts it builds and names each output it would refuse.
+This checks structure, not what model sessions will produce. A script that fails only on real data fails the iteration
+that runs it and calls you back.
 
 ## Reading token use
 

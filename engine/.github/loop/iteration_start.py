@@ -226,10 +226,17 @@ def policymaker_due(n):
         "audit_changed": bool(audit and audit != state.get("audit_rev")),
         "new_outboxes": [x for x in session_reports.outboxes() if x["issue"] not in seen],
         "startup_pending": bool(session_startup.pending())})
+    reason = trigger_reason(out)
+    return (reason, None) if reason else (None, "no trigger is due")
+
+
+def trigger_reason(out):
+    """The reason in what `policy/policymaker-trigger.py` printed (`out`, None: no script), None when no trigger is due.
+    Anything else raises PolicyScriptError; the policy check (`policy_check`) applies the same rule."""
     reason = (out or {}).get("reason")
     if reason is not None and not (isinstance(reason, str) and 0 < len(reason) <= 200):
         raise it.PolicyScriptError("policy/policymaker-trigger.py: `reason` must be null or a string of 1 to 200 characters")
-    return (reason, None) if reason else (None, "no trigger is due")
+    return reason
 
 
 def start_policymaker(n, why):

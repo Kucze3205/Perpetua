@@ -21,3 +21,17 @@ The Policymaker decides a suggestion by writing `policy/suggestion-decisions.jso
 `{"<id>": {"status": "handled" | "rejected", "reason": "..."}}`, as part of its policy change; the decision holds when that
 change merges. `policy/policymaker-trigger.py` receives the outboxes no Policymaker session has been shown yet
 (`new_outboxes`) and decides whether they call it.
+
+## Token fields of the iteration record
+
+Each session in `outcome.sessions` carries `tokens` (`in`, `out`, `cache_read`, `cache_write`), `turns`,
+`cache_read_per_turn` (the cache read divided by the turns, a whole number; null without turns) and `limit_snapshots`: one
+entry per pass of the session, in order. A pass's entry holds `ended_at` and, when the provider measured its limits,
+`measured: true` with `five_hour` and `seven_day` (`used_pct`, `resets_at`, each null when that window was not reported);
+otherwise `measured: false`. Nothing is ever recorded as zero when it was not measured.
+
+`outcome.tokens` sums the sessions: the totals, `by_model`, `cache_read_share` (cache read over fresh input plus cache read
+plus cache write), `cache_read_per_turn` over all turns, and `limit_snapshot`: the snapshot of the pass that ended last in
+the iteration, or `{"measured": false}` when that pass measured nothing (it then hides earlier readings). The limit
+snapshots are read-only facts; usage is not computed as the difference between two snapshots, because resumes after a
+limit and parallel sessions break that difference.

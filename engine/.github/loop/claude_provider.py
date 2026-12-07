@@ -1,22 +1,22 @@
 """The Claude session provider, the only one in the box (`session_provider` names the interface, ADR-0008): Claude Code
 (`claude -p`) on a subscription token. Its shell half, `claude_provider.sh`, installs the CLI and runs the session; this half
 checks the credential, reads what the CLI left and checks a limit the session claims. Pure reading and HTTP, no GitHub.
+Standard library only: the shell half runs it alone on the session's machines (`credential`, `limit`), without the engine.
 """
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
-
-import common as c
 
 NAME = "claude"
 TOOL = "Claude Code"
 CREDENTIAL = "CLAUDE_CODE_OAUTH_TOKEN"
 SECRETS = (CREDENTIAL, "ANTHROPIC_API_KEY")          # never reach a subprocess of the engine
 SCRIPT = "claude_provider.sh"
-FILES = ("stream_filter.py",)                          # what `SCRIPT run` needs beside it on the session's machine
+FILES = ("stream_filter.py", "claude_provider.py")     # what `SCRIPT` needs beside it on the session's machines
 RESULT = "claude-execution-output.json"                # the `result` event, written by stream_filter.py
 STREAM = "stream.ndjson"                               # the raw stream of the session, written by stream_filter.py
 WINDOWS = ("five_hour", "seven_day")                   # the limit windows a snapshot reads
@@ -25,7 +25,16 @@ HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-2
 
 
 def tool_version():
-    return str(c.cfg()["cli_version"])
+    import common
+    return str(common.cfg()["cli_version"])
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def iso(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def dead_credential(code):
@@ -67,7 +76,7 @@ def probe_limit():
         if reset.isdigit():
             return True, datetime.fromtimestamp(int(reset), timezone.utc)
         after = e.headers.get("retry-after") or ""
-        return True, c.now() + timedelta(seconds=int(after)) if after.isdigit() else None
+        return True, now() + timedelta(seconds=int(after)) if after.isdigit() else None
     except OSError:
         return False, None
 
@@ -105,7 +114,7 @@ def window(w):
     """One window: `utilization` 0.16 -> 16 percent, and its reset; None when the event does not report it."""
     if not isinstance(w, dict) or not isinstance(w.get("utilization"), (int, float)) or not isinstance(w.get("resetsAt"), int):
         return None
-    return {"used_pct": round(w["utilization"] * 100), "resets_at": c.iso(datetime.fromtimestamp(w["resetsAt"], timezone.utc))}
+    return {"used_pct": round(w["utilization"] * 100), "resets_at": iso(datetime.fromtimestamp(w["resetsAt"], timezone.utc))}
 
 
 def machine_result(path):
@@ -176,7 +185,7 @@ def text_reset(raw, ref=None):
         zone = ZoneInfo(tz) if tz else timezone.utc
     except Exception:
         zone = timezone.utc
-    ref = (ref or c.now()).astimezone(zone)
+    ref = (ref or now()).astimezone(zone)
     h = int(h) % 12 + (12 if ap.lower() == "pm" else 0)
     t = ref.replace(hour=h, minute=int(mi or 0), second=0, microsecond=0)
     if mon:
@@ -186,3 +195,21 @@ def text_reset(raw, ref=None):
     elif t <= ref:
         t += timedelta(days=1)
     return t.astimezone(timezone.utc)
+
+
+def main(argv):
+    """`credential`: the probe's HTTP status. `limit`: the engine's own check of a usage limit, `true RESET`, `true` (no reset
+    said) or `false`. What the session job and "Check the usage limit" print to their outputs."""
+    if argv[1:] == ["credential"]:
+        print(probe())
+    elif argv[1:] == ["limit"]:
+        limited, reset = probe_limit()
+        print(("true " + iso(reset) if reset else "true") if limited else "false")
+    else:
+        sys.stderr.write("usage: claude_provider.py credential | limit" + chr(10))
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

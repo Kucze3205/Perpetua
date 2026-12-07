@@ -65,6 +65,18 @@ def stage_failed(n, why):
     c.workflow_run("resume.yml", issue=n)
 
 
+def dead_credential(n, provider, code):
+    """The session job found the credential of session n's provider dead (`code`: 401, 403) and did not start the agent: the
+    session is parked to start again once the owner has closed the outage that names the provider. Ends in a red run (an
+    e-mail to the author of the workflow file)."""
+    title, why, todo = provider.dead_credential(code)
+    c.update_report(n, {"status": "paused", "cause": "credential:%s" % code, "resume_after": c.iso()}, "The session did not start: %s" % why)
+    c.edit_labels(n, add=["blocked:rate-limit"])
+    if not c.outage_open():
+        c.open_outage(title, why, todo)
+    raise SystemExit("outage: " + title)
+
+
 def reconcile():
     """End of every session: a loop with no commitments moves on at once, not at the next cron (it lags by hours)."""
     if c.guard_ok() and not c.outage_open():

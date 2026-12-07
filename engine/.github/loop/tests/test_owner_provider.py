@@ -1,0 +1,127 @@
+"""A session provider the owner adds (#460): a session whose model alias names it runs from its start to its end on that
+provider's CLI and looks, to the owner and the Policymaker, like a Claude session. The provider is the scripted test CLI
+of `example_provider`, added the way the owner adds one: its two halves beside the engine's code, an alias in the policy.
+"""
+import os
+import subprocess
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import fakes
+from fakes import HERE, common as c
+import example_provider
+import session_fixtures as sessions
+import session_provider
+import session_record
+import session_start
+
+PARAMS = fakes.POLICY_PARAMS.replace("models:\n", "models:\n  example: {provider: example, model: example-model-1}\n")
+NEVER = '#!/bin/sh\ntouch "$RUNNER_TEMP/claude-called"\nexit 1\n'          # Claude Code must not be called
+
+
+class OwnerProviderCase(sessions.SessionCase):
+    def setUp(self):
+        super().setUp()
+        added = {".github/loop/" + f: Path(HERE, f).read_text() for f in ("example_provider.py", "example_provider.sh")}
+        self.w.push_main(dict(added, **{"policy/params.yml": PARAMS}), "the owner adds the Example provider")
+        c.sync_main()
+        registered = mock.patch.dict(session_provider.PROVIDERS, {example_provider.NAME: example_provider})
+        registered.start()
+        self.addCleanup(registered.stop)
+        self.bin = os.path.join(self.w.tmp, "bin")
+        os.makedirs(self.bin)
+        Path(self.bin, "claude").write_text(NEVER, newline="\n")
+        os.chmod(os.path.join(self.bin, "claude"), 0o755)
+        self.summary = os.path.join(self.w.tmp, "step-summary.md")
+        os.environ["GITHUB_STEP_SUMMARY"] = self.summary
+
+    def settings(self, n):
+        """What "Prepare the session" outputs for session n (`session-settings`)."""
+        open(self.out, "w").close()
+        session_start.resolve(n)
+        return self.outputs()
+
+    def play(self, n, token="alive"):
+        """The jobs of session.yml for agent session n on the Example provider: "Prepare the session", "Run the session" (the
+        credential check, then, unless it is dead, the agent on the provider's CLI), "Check the usage limit" when the agent
+        ended with an error, and "Take in results". Returns (the settings, the session's RUNNER_TEMP, the agent step's log)."""
+        s = self.settings(n)
+        work, rt = self.work(), os.path.join(self.w.tmp, "rt-%s" % n)
+        trusted = os.path.join(rt, "trusted")
+        os.environ["RUNNER_TEMP"] = rt
+        staged = fakes.stage_session(n, work, trusted, through_epilogue=True)
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], EXAMPLE_TOKEN=token)
+        provider = os.path.join(trusted, "provider.sh")
+        code = subprocess.run(["bash", provider, "credential"], env=env, capture_output=True, text=True).stdout.strip()
+        log = ""
+        if code not in ("401", "403"):
+            env.update(WORK=work, KIND=s["kind"], ISSUE=str(n), AGENT_TIMEOUT="1", MODEL=s["model"], EFFORT=s["effort"],
+                       MAX_TURNS=s["max_turns"], TOOLS=s["tools"])
+            r = subprocess.run(["bash", os.path.join(trusted, "agent.sh")], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            log = r.stdout
+
+        def limit_job(_):
+            got = subprocess.run(["bash", provider, "limit"], env=env, capture_output=True, text=True).stdout.split()
+            return got[0], got[1] if len(got) > 1 else ""
+        self.w.limit_job = limit_job
+        os.environ.update(PROVIDER=s["provider"], MODEL=s["model"], EFFORT=s["effort"], CREDENTIAL=code)
+        self.w.epilogue(n, work, rt, staged)
+        return s, rt, log
+
+
+class OwnerProviderTest(OwnerProviderCase):
+    def test_a_session_on_the_owners_provider_runs_on_its_cli_from_start_to_end(self):
+        n = self.issue(labels=["model:example"])
+        s, rt, log = self.play(n)
+        # the session starts on the pair its alias names; the step that installs the CLI is named from the provider
+        self.assertEqual((s["provider"], s["model"], s["tool"], s["tool_version"]), ("example", "example-model-1", "Example CLI", "1.0.0"))
+        self.assertFalse(os.path.exists(os.path.join(rt, "claude-called")))
+        # its report reads like a Claude session's, and its work went through the checks into main
+        f = self.hub.report(n)
+        self.assertEqual((f["status"], f["provider"], f["model"], f["turns"], f["tokens_in"], f["tokens_out"]),
+                         ("done", "example", "example-model-1", "2", "100", "20"))
+        self.assertEqual(self.w.origin_file("src/example.txt"), "written by the Example CLI on example-model-1\n")
+        self.assertEqual(self.hub.issues[n]["state"], "closed")
+        # the timeline: live in the job log, kept for the `stream` artifact, and in the Session summary
+        self.assertIn("::group::✏️ Write src/example.txt", log)
+        self.assertTrue(os.path.getsize(os.path.join(rt, "stream.ndjson")))
+        self.assertRegex(Path(self.summary).read_text(encoding="utf-8"), r"\| 1 \| .*Write.*src/example\.txt")
+        self.assertEqual(session_record.session_summary(self.hub.issue(n), {"stream-0001-%s" % n})["stream"], "stream-0001-%s" % n)
+        # the provider's credential reached its CLI; the GitHub token did not
+        seen = Path(rt, "example-env").read_text().split()
+        self.assertIn("EXAMPLE_TOKEN", seen)
+        self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN"} & set(seen))
+
+    def test_two_sessions_of_one_iteration_run_on_different_providers(self):
+        on_example, on_claude = self.issue(labels=["model:example"]), self.issue()
+        self.assertEqual((self.settings(on_example)["provider"], self.settings(on_claude)["provider"]), ("example", "claude"))
+        self.play(on_example)
+        self.w.session(on_claude, files={"src/b.txt": "B"})
+        self.assertEqual((self.hub.report(on_example)["provider"], self.hub.report(on_claude)["provider"]), ("example", "claude"))
+        self.assertEqual((self.hub.report(on_example)["status"], self.hub.report(on_claude)["status"]), ("done", "done"))
+
+    def test_a_dead_credential_stops_the_start_and_the_outage_names_the_provider(self):
+        n = self.issue(labels=["model:example"])
+        with self.assertRaises(SystemExit):              # a red run: the owner gets the e-mail
+            self.play(n, token="dead")
+        rt = os.path.join(self.w.tmp, "rt-%s" % n)
+        self.assertFalse(os.path.exists(os.path.join(rt, "example-prompt")))       # the agent never started
+        outage = self.hub.by_label("outage")
+        self.assertEqual([x["title"] for x in outage], ["OUTAGE: dead Example credential (HTTP 401)"])
+        f = self.hub.report(n)
+        self.assertEqual((f["status"], f["cause"]), ("paused", "credential:401"))
+        self.assertIn("blocked:rate-limit", self.hub.issues[n]["_labels"])          # it starts again once the owner closes the outage
+        self.assertEqual(self.hub.issues[n]["state"], "open")
+
+    def test_a_limit_the_provider_confirms_parks_the_session_until_the_providers_reset(self):
+        n = self.issue(labels=["model:example"])
+        self.play(n, token="limited")
+        f = self.hub.report(n)
+        self.assertEqual((f["status"], f["provider"], f["resume_after"]), ("paused", "example", "2030-01-02T03:04:05Z"))
+        self.assertIn("blocked:rate-limit", self.hub.issues[n]["_labels"])
+
+
+if __name__ == "__main__":
+    unittest.main()

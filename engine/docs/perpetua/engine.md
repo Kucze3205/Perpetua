@@ -224,8 +224,8 @@ A plain script (`watchdog.yml`, every 30 minutes and on demand), never an agent:
 - starts the first iteration after arming, the next one when the cadence held it back or a run's start was lost (through
   the jobs of *Iteration start*, as at the end of a session);
 - guards: `AUTOPILOT`, `GOAL_REACHED`, an open `outage` issue (the only quiet state without runs);
-- probes the session provider's credential (Claude's in the box): dead or revoked is an outage and a red run (the e-mail to the author of the workflow file is
-  the free push channel);
+- probes the default session provider's credential (Claude's in the box): dead or revoked is an outage and a red run (the e-mail to the author of the workflow file is
+  the free push channel); every session also checks its own provider's credential before its agent starts, with the same outage;
 - `idle_resumes` (`engine.yml`, default 3) is the progress breaker: that many consecutive resumes of one parked session
   that used the agent (`agent_s` or tokens) and made no progress (no turns, the same tree on `task/N`) open an outage and the session is not
   resumed again. Waiting for a limit reset without using the agent does not count; parking does not use up resumes, only the

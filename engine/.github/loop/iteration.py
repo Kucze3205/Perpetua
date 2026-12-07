@@ -425,8 +425,8 @@ def audit_revision():
     return c.git(".", "log", "-1", "--format=%H", "--", "audit/", check=False).stdout.strip() or None
 
 
-def run_policy_script(name, facts, max_bytes=policy_script.OUTPUT_BYTES):
-    """The JSON object `policy/<name>` prints for `facts`, run on a machine without the token (`python3 <script> facts.json`).
+def run_policy_script(name, facts, max_bytes=policy_script.OUTPUT_BYTES, purpose="policy script"):
+    """The JSON object `policy/<name>` prints for `facts`, run on a machine without the token (`python3 <script> facts.json`), named `purpose`.
     Anything else - over `max_bytes`, a failed run or one out of time, not one JSON object - raises PolicyScriptError; a job
     that never ran the script raises check_results.TokenlessUnavailable (GitHub's failure rolls nothing back). None: no script."""
     path = "%s/%s" % (resources.ROOT, name)
@@ -438,16 +438,16 @@ def run_policy_script(name, facts, max_bytes=policy_script.OUTPUT_BYTES):
         shutil.copytree(resources.ROOT, os.path.join(bundle, resources.ROOT), symlinks=True)     # data the script keeps in policy/
         with open(os.path.join(bundle, "run.sh"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write('cd "$(dirname "$0")" && python3 script facts.json\n')
-        out = check_results.run_bundle(bundle, policy_script.MINUTES, "policy script %s" % name, keep=max_bytes + 1)
+        out = check_results.run_bundle(bundle, policy_script.MINUTES, "%s %s" % (purpose, name), keep=max_bytes + 1)
     finally:
         shutil.rmtree(bundle, ignore_errors=True)
     return policy_script.parse(name, *check_results.script_output(name, out, max_bytes + 1), max_bytes)
 
 
-def policy_errors(name, facts):
+def policy_errors(name, facts, purpose="policy script"):
     """The refusals `policy/<name>` adds to the engine's own: it prints {"errors": [...]}. No such script: none. Policy can only
     refuse more, so these are appended to the engine's errors, never replace them. Raises PolicyScriptError for an invalid answer."""
-    out = run_policy_script(name, facts)
+    out = run_policy_script(name, facts, purpose=purpose)
     errors = (out or {}).get("errors", [])
     if not (isinstance(errors, list) and len(errors) <= POLICY_ERRORS and all(isinstance(x, str) and 0 < len(x) <= 300 for x in errors)):
         raise PolicyScriptError("policy/%s: `errors` must be a list of up to %s strings of 1 to 300 characters" % (name, POLICY_ERRORS))

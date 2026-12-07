@@ -114,6 +114,16 @@ def budget_ok(budget):
             and all(isinstance(budget.get(key, ""), str) and len(budget.get(key, "")) <= 500 for key in ("detail", "measurement")))
 
 
+def accepted(out, documents):
+    """(reads, prompt, budget) of what `policy/session-startup.py` printed (`out`) when shown `documents`; anything else
+    raises PolicyScriptError. The policy check (`policy_check`) applies the same rule."""
+    reads, prompt, budget = out.get("reads"), out.get("prompt"), out.get("budget")
+    if not (isinstance(reads, list) and all(path in documents for path in reads) and isinstance(prompt, str) and budget_ok(budget)):
+        raise policy_script.PolicyScriptError("policy/session-startup.py: expected {\"reads\": [paths it was shown], \"prompt\": text, "
+                                              "\"budget\": {\"status\": ok|over_budget|unmeasured, \"tokens\": int or null}}")
+    return reads, prompt, budget
+
+
 def plan(n, role, model, work, trusted, shaper=False):
     """With the token, before the scripts run: what the startup facts hold besides the files the recipient may read, which the job
     that runs `policy/session-startup.py` reads from its copy of the tree."""
@@ -150,10 +160,7 @@ def settle(bundle, work, plan):
     out = policy_script.run(bundle, "session-startup.py", facts, max_bytes=STARTUP_BYTES)
     if out is None:
         return None
-    reads, prompt, budget = out.get("reads"), out.get("prompt"), out.get("budget")
-    if not (isinstance(reads, list) and all(path in documents for path in reads) and isinstance(prompt, str) and budget_ok(budget)):
-        raise policy_script.PolicyScriptError("policy/session-startup.py: expected {\"reads\": [paths it was shown], \"prompt\": text, "
-                                              "\"budget\": {\"status\": ok|over_budget|unmeasured, \"tokens\": int or null}}")
+    reads, prompt, budget = accepted(out, documents)
     listed, seen = [], set()
     for path in reads:
         identity = os.path.normcase(os.path.realpath(os.path.join(work, path)))

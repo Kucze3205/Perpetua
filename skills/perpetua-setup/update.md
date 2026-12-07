@@ -43,12 +43,13 @@ Decide routine cases yourself and list them in the report. Ask the owner only wh
 
 ## 5. Check
 
+- `python3 SKILL_DIR/engine_update.py check`: the engine's policy check on the merged definitions, repairing what its rules can (today: it removes the `policy/params.yml` fields the new engine no longer reads, e.g. `limits.merge_conflict_retries`, touching no other line). It prints JSON: `fixes` (file, field, value, reason; list each one in the report), `definitions` (the files it changed: they join the list of step 8), `reasons` and `status`. Stage the repaired files. Exit 1 / `refused`: the reasons are what no rule can repair (a shaper naming a role without a skill, ...). Do not commit. Show the owner the reasons as a request to fix them (a policy decision is theirs), apply their answer, run `check` again, and go on only when it passes. The rule that runs `policy/layer-rules.py` needs a running loop, so `check` lists it under `skipped`; the first iteration start runs it.
 - `python3 -m unittest discover -s .github/loop/tests` (needs `git`, `bash` and `pyyaml`; no container or namespace support).
   Fix failures the merge caused. Report environment skips separately; a skip is not a pass.
 
 ## 6. Commit
 
-Commit as `Perpetua engine update <from> → <to>` with the resolved conflicts listed in the body. Push `perpetua/update`.
+Commit as `Perpetua engine update <from> → <to>` with the resolved conflicts and the repairs of `check` listed in the body. Push `perpetua/update`.
 
 ## 7. Publish
 
@@ -62,10 +63,10 @@ If the default branch moved meanwhile, rebase `perpetua/update` onto it and re-r
 
 ## 8. Baseline and restart
 
-If the report's `definitions` is not empty, the managed definitions changed and `setup-baseline` must move. Show the owner that list and ask once to move it. On yes: `git tag -f setup-baseline HEAD && git push -f origin setup-baseline`. A change outside the definitions keeps the tag. Either way `python3 .github/loop/setup_roles.py validate --baseline setup-baseline` must pass.
+If the merge report's `definitions` or the `check` report's is not empty, the managed definitions changed and `setup-baseline` must move. Show the owner that list and ask once to move it. On yes: `git tag -f setup-baseline HEAD && git push -f origin setup-baseline`. A change outside the definitions keeps the tag. Either way `python3 .github/loop/setup_roles.py validate --baseline setup-baseline` must pass.
 
 Restore `AUTOPILOT` to the value from step 2. If it is `on`, run `gh workflow run watchdog.yml`: the schedule alone can take hours to start.
 
 ## 9. Report
 
-Versions from → to; merged paths by group; each conflict and how it was resolved; workflow changes; tests run, failed and skipped; whether the baseline moved; the `AUTOPILOT` state.
+Versions from → to; merged paths by group; each repair of `check` (field, value, reason); each conflict and how it was resolved; workflow changes; tests run, failed and skipped; whether the baseline moved; the `AUTOPILOT` state.

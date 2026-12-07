@@ -8,6 +8,8 @@ only real collisions become conflicts.
 
   engine_update.py snapshot ENGINE_DIR             commit ENGINE_DIR as the base; prints the commit (setup uses it)
   engine_update.py merge ENGINE_DIR                merge into the work tree; prints a JSON report
+  engine_update.py check                           policy check of the merged tree, repairing what its rules can; prints a
+                                                   JSON report, exits 1 while a refusal is left
 
 `merge` leaves the result staged and uncommitted, with conflict markers in the files it lists. It never pushes.
 A loop without `perpetua/engine` cannot be merged: snapshot its setup copy onto that branch first.
@@ -88,11 +90,29 @@ def merge(engine_dir):
     return report
 
 
+def check():
+    """The policy check of the engine now in the work tree, in repairing mode: the fixes made (to the files, unstaged),
+    the files they changed (for the setup-baseline question) and the reasons still refusing."""
+    r = subprocess.run([sys.executable, os.path.join(".github", "loop", "policy_check.py"), "--fix"],
+                       capture_output=True, text=True)
+    try:
+        result = json.loads(r.stdout)
+    except ValueError:
+        sys.exit("the policy check did not run: " + (r.stderr.strip() or r.stdout.strip()))
+    result["status"] = "refused" if result["reasons"] else "passes"
+    result["definitions"] = sorted({fix["file"] for fix in result["fixes"]})
+    return result
+
+
 def main(argv):
     if len(argv) >= 2 and argv[0] == "snapshot":
         print(snapshot(argv[1], parent=rev("origin/" + BRANCH) or rev(BRANCH)))
     elif len(argv) >= 2 and argv[0] == "merge":
         print(json.dumps(merge(argv[1]), indent=2))
+    elif argv[:1] == ["check"]:
+        report = check()
+        print(json.dumps(report, indent=2))
+        sys.exit(1 if report["reasons"] else 0)
     else:
         sys.exit(__doc__)
 

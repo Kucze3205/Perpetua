@@ -71,7 +71,7 @@ Iterations run sequentially. Each is an issue labelled `loop:map` and
    The iteration's report says why it runs (`policy_trigger`) or why it is not needed (`policy_not_needed`, shown in Loop
    status as *Policymaker: not needed — <reason>*); no Policymaker issue is opened when it is not needed.
    The start runs in jobs of the run that found it due (`iteration_start.py`, `iteration-start.yml`): the token job before
-   (*Take in results*, or the watchdog's *Check the loop*) bundles the trigger and the goal gate on its facts, pinned by a
+   (*Take in results*, or the watchdog's *Check the loop*) bundles the policy check's scripts, the trigger and the goal gate on its facts, pinned by a
    digest; *Decide whether the Policymaker runs* (`permissions: {}`) runs them and returns what they printed only in its
    job outputs; *Start the iteration* (GitHub token) uses those outputs for the same facts and opens the Policymaker or
    begins the execution phase. Anything else (main moved, a decision job that failed) runs in a Tokenless run. A start
@@ -224,8 +224,8 @@ A plain script (`watchdog.yml`, every 30 minutes and on demand), never an agent:
 - starts the first iteration after arming, the next one when the cadence held it back or a run's start was lost (through
   the jobs of *Iteration start*, as at the end of a session);
 - guards: `AUTOPILOT`, `GOAL_REACHED`, an open `outage` issue (the only quiet state without runs);
-- probes the session provider's credential (Claude's in the box): dead or revoked is an outage and a red run (the e-mail to the author of the workflow file is
-  the free push channel);
+- probes the default session provider's credential (Claude's in the box): dead or revoked is an outage and a red run (the e-mail to the author of the workflow file is
+  the free push channel); every session also checks its own provider's credential before its agent starts, with the same outage;
 - `idle_resumes` (`engine.yml`, default 3) is the progress breaker: that many consecutive resumes of one parked session
   that used the agent (`agent_s` or tokens) and made no progress (no turns, the same tree on `task/N`) open an outage and the session is not
   resumed again. Waiting for a limit reset without using the agent does not count; parking does not use up resumes, only the

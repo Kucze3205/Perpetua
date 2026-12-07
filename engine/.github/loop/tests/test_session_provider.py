@@ -1,11 +1,17 @@
 """The session provider: the one place the engine meets an agent CLI (ADR-0008). Claude is the only provider in the box;
 the engine outside it starts, watches and ends a session without knowing which CLI ran it."""
+import contextlib
+import io
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 import yaml
 
@@ -42,6 +48,25 @@ class ProviderTest(unittest.TestCase):
             got = session_provider.get().result(tmp, "137")
         self.assertEqual((got["cause"], got["limited"], got["reset"], got["usage"]["turns"]), ("no-execution-file exit=137", False, None, None))
 
+
+    def test_the_claude_half_answers_the_session_machine_without_the_engine(self):
+        """`claude_provider.sh credential | limit` run it alone on a machine of the session (no engine, standard library)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(os.path.join(LOOP_DIR, "claude_provider.py"), tmp)
+            r = subprocess.run([sys.executable, "-S", os.path.join(tmp, "claude_provider.py")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("usage", r.stderr)
+        self.assertIn("claude_provider.py", claude_provider.FILES)
+
+    def test_the_limit_check_says_whether_and_until_when(self):
+        def said(answer):
+            out = io.StringIO()
+            with mock.patch.object(claude_provider, "probe_limit", return_value=answer), contextlib.redirect_stdout(out):
+                claude_provider.main(["claude_provider.py", "limit"])
+            return out.getvalue().strip()
+        self.assertEqual(said((True, datetime(2030, 1, 2, 3, 4, 5, tzinfo=timezone.utc))), "true 2030-01-02T03:04:05Z")
+        self.assertEqual(said((True, None)), "true")
+        self.assertEqual(said((False, None)), "false")
 
 
 def windows(five, seven=None, status="allowed"):
@@ -104,6 +129,21 @@ class SeamTest(unittest.TestCase):
             doc = yaml.safe_load(read(os.path.join(ENGINE, ".github", "workflows", name)))
             runs = "\n".join(s.get("run", "") for j in doc["jobs"].values() for s in j.get("steps", []))
             self.assertIsNone(CLAUDE.search(code_of(runs, "# ")), name)
+
+    def test_a_providers_credential_reaches_only_the_tokenless_jobs_of_its_own_sessions(self):
+        """GitHub hands a secret over only by its literal name: each one is wired for its own provider's sessions alone, in the
+        session job and in "Check the usage limit", never in a job that holds the GitHub token."""
+        jobs = yaml.safe_load(read(os.path.join(ENGINE, ".github", "workflows", "session.yml")))["jobs"]
+        for p in session_provider.PROVIDERS.values():
+            wired = "${{ needs.prep.outputs.provider == '%s' && secrets.%s || '' }}" % (p.NAME, p.CREDENTIAL)
+            for job_id, job in jobs.items():
+                text = str(job)
+                if job_id in ("session", "limit"):
+                    self.assertEqual(job["permissions"], {}, job_id)
+                    self.assertIn(wired, text, job_id)
+                self.assertEqual(text.count("secrets." + p.CREDENTIAL), text.count(wired), job_id)
+                if "secrets." + p.CREDENTIAL in text:
+                    self.assertIn(job_id, ("session", "limit"))
 
 
 if __name__ == "__main__":

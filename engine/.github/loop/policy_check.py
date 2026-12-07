@@ -4,13 +4,28 @@ The check is its rules. A rule is one function `rule(cwd, activation)` that retu
 `cwd` are refused (empty: accepted); `cwd` is any checkout - the current one, a merge candidate, a state from history -
 and `activation` says the definitions are about to become the active ones. A new rule is one more entry in RULES: the
 callers ask `reasons()` and never name a rule. A rule that can also repair what it finds may carry a repair of its own
-next to it; the check itself only reports.
+in REPAIRS; `fix()` runs those repairs, `reasons()` only reports.
 """
+import contextlib
+import filecmp
+import json
 import os
+import re
+import shlex
+import shutil
+import tempfile
 
+import check_results
 import common as c
 import iteration as it
+import iteration_start as start
 import managed_resources as resources
+import model_alias
+import session_context
+import session_inputs
+import session_startup
+
+PURPOSE = "policy check: policy script"      # what the check's runs are named: the owner tells them from an iteration's
 
 
 def unknown_params(cwd, activation):
@@ -37,6 +52,59 @@ def unknown_fields(data, known, prefix):
             yield path
 
 
+def remove_unknown_params(cwd):
+    """The repair of `unknown_params`: delete each unknown field's lines from `policy/params.yml` and leave every other
+    line (comments, order, indentation) as it is. A section left empty goes too. A field the lines do not show as
+    `key:` in block style (flow style, quoted key) stays, and the rule keeps refusing it. Returns the fixes."""
+    path = os.path.join(cwd, resources.PARAMS)
+    data = c.load_yaml(path)
+    with open(path, encoding="utf-8", newline="") as fh:
+        lines = fh.read().splitlines(keepends=True)
+    fixes = []
+    for field in list(unknown_fields(data, c.PARAMS_DEFAULTS, "")):
+        value = data
+        for key in field.split("."):
+            value = {str(k): v for k, v in value.items()}[key]
+        if remove_field(lines, field.split(".")):
+            fixes.append({"file": resources.PARAMS, "field": field, "value": value,
+                          "reason": "`%s` is not read by the engine" % field})
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("".join(lines))
+    return fixes
+
+
+def remove_field(lines, keys):
+    """Delete the block of the field `keys` (a path of keys) from `lines`, then every parent left without a field.
+    False, `lines` untouched, when a parent is not written as a block-style `key:` line."""
+    def indent_of(line):
+        return len(line) - len(line.lstrip(" "))
+    spans, start, end = [], 0, len(lines)
+    for depth, key in enumerate(keys):
+        found = next((i for i in range(start, end) if re.match(r" *%s:(\s|$)" % re.escape(key), lines[i])), None)
+        if found is None:
+            return False
+        if depth < len(keys) - 1 and lines[found].split(":", 1)[1].split("#")[0].strip():
+            return False                                    # `limits: {a: 1}`: the section is written inline
+        stop = found + 1
+        while stop < end and (not lines[stop].strip() or indent_of(lines[stop]) > indent_of(lines[found])):
+            stop += 1
+        while lines[stop - 1].strip() == "" and stop > found + 1:
+            stop -= 1                                       # blank lines after the block are not its own
+        spans.append((found, stop))
+        start, end = found + 1, stop
+    found, stop = spans.pop()
+    del lines[found:stop]
+    removed = stop - found
+    while spans:
+        found, stop = spans.pop()
+        stop -= removed
+        if any(l.strip() and not l.lstrip().startswith("#") for l in lines[found + 1:stop]):
+            break
+        del lines[found:stop]
+        removed += stop - found
+    return True
+
+
 def shaper(cwd, activation):
     """Why the shaper in `cwd` cannot write a task graph: unset, without an execution profile, skill or command."""
     return [e for e in [resources.shaper_error(cwd)] if e]
@@ -44,14 +112,181 @@ def shaper(cwd, activation):
 
 def layer_rules(cwd, activation):
     """What the active `policy/layer-rules.py` refuses in the definitions of `cwd`. Raises PolicyScriptError."""
-    return it.policy_errors("layer-rules.py", resources.layer_facts(cwd, activation))
+    return it.policy_errors("layer-rules.py", resources.layer_facts(cwd, activation), purpose=PURPOSE)
 
 
-RULES = [unknown_params, shaper, layer_rules]
+def script_outputs(cwd, activation):
+    """What the engine would refuse in what the policy scripts of `cwd` print, and in the task graph a script shaper's command
+    writes: each runs as the engine runs it (without the token, within its time and output limits) on facts the engine
+    builds for a loop that has not closed an iteration yet, and its output meets the very rule the run of an iteration
+    applies. This checks that the engine runs what the policy holds, not what it decides: a script that fails only on
+    real data fails the iteration that runs it, as before. Nothing is written to the loop. While the checks are planned
+    (`check_results.planning`) the scripts are recorded, and their stand-in output is no reason."""
+    active = os.path.join(os.getcwd(), resources.ROOT, "layer-rules.py")
+    found = []
+
+    def judged(check, *args):
+        try:
+            return check(*args)
+        except it.PolicyScriptError as error:
+            found.append(str(error))
+
+    with inside(cwd):
+        judged(trigger_output)
+        staged = judged(state_output)
+        judged(startup_output)
+        judged(graph_rules_output)
+        own = os.path.join(resources.ROOT, "layer-rules.py")
+        if os.path.isfile(own) and not (os.path.isfile(active) and filecmp.cmp(own, active, shallow=False)):
+            # a changed `layer-rules.py` judges the next change: its answer is checked here, its verdict by `layer_rules` then
+            judged(it.policy_errors, "layer-rules.py", resources.layer_facts(".", activation), PURPOSE)
+        found += judged(shaper_output, staged or {}) or []
+    return [] if check_results.planned() else list(dict.fromkeys(found))      # a script shaper's graph meets graph-rules again
 
 
-def reasons(cwd=".", activation=False):
+def model_aliases(cwd, activation):
+    """Every model alias a role names that is no provider + model pair of a provider this loop has: the profile of each
+    agent role of `cwd` (`default` when it names none) and the Policymaker's session. The same test as at a session's
+    start, so what the merge accepts starts."""
+    own = c.load_yaml(os.path.join(cwd, resources.PARAMS))
+    params = c.merged(c.PARAMS, own)
+    models = own["models"] if isinstance(own.get("models"), dict) else params["models"]     # as `common.params`: the policy's
+                                                                                            # aliases replace the engine's
+    named = [("policymaker_session.model", params["policymaker_session"].get("model") or "default")]
+    named += [("role `%s`" % role, p.get("model") or "default") for role, p in resources.role_profiles(cwd).items() if p.get("agent") is not False]
+    return ["%s: %s" % (where, r) for where, alias in named for r in [model_alias.refusal(alias, models)] if r]
+
+
+@contextlib.contextmanager
+def inside(cwd):
+    """Run in the tree `cwd`: the engine reads its params, profiles and policy scripts from there."""
+    here = os.getcwd()
+    os.chdir(cwd)
+    try:
+        yield
+    finally:
+        os.chdir(here)
+
+
+def shaper_role():
+    """The shaper `policy/params.yml` names, when it has a profile (None: `shaper` reports why not)."""
+    shaper = c.load_yaml(resources.PARAMS).get("shaper")
+    return shaper if isinstance(shaper, str) and shaper in c.profiles() else None
+
+
+def sample_state():
+    """The snapshot the shaper and the Policymaker are staged with (`iteration.build_state`), as a loop that has closed no
+    iteration and has no open request, session or audit would hold it."""
+    cfg = c.cfg()
+    goal, gate = it.read_text("goal/goal.md"), it.read_text("goal/gate.yml")
+    return {"schema_version": 1, "iteration": 1, "engine_version": c.engine_version(), "policy_rev": None, "evaluator_rev": None,
+            "goal": {"text": goal, "gate_accepted": gate is not None, "gate": gate}, "policy_params": c.params(),
+            "engine_params": cfg["params"], "limits": cfg["limits"], "gate": cfg["gate"],
+            "owner_requests": {"open": [], "recently_closed": []}, "no_progress": 0, "policymaker_sessions": [],
+            "outboxes": [], "audit_report": None, "audit_rev": None, "iterations": [], "startup_notices": []}
+
+
+def trigger_output():
+    """`policymaker-trigger.py` on the facts of the start of an iteration (`iteration_start.policymaker_due`)."""
+    start.trigger_reason(it.run_policy_script("policymaker-trigger.py", {
+        "iteration": 1, "no_progress": 0, "triggers": c.params()["policymaker_triggers"], "audit_changed": False,
+        "new_outboxes": [], "startup_pending": False}, purpose=PURPOSE))
+
+
+def state_output():
+    """What `session-state.py` stages for the shaper (the Policymaker when no shaper is set) on the sample state, as
+    {path under `.session/`: value}; empty: no script."""
+    out = it.run_policy_script("session-state.py", {
+        "role": shaper_role() or "policymaker", "state": sample_state(), "outboxes": [], "full": True, "checkout": "",
+        "records": [], "reports": []}, max_bytes=session_context.STATE_BYTES, purpose=PURPOSE)
+    if out is None:
+        return {}
+    files, loop_state = session_context.accepted(out)
+    return dict(files, **({"loop-state.json": loop_state} if loop_state is not None else {}))
+
+
+def startup_output():
+    """`session-startup.py` on the facts of a session shown its task and its role's skill (`session_startup.settle`)."""
+    documents = {".session/issue.md": "A sample task.\n", ".session/role/SKILL.md": "---\nname: sample\n---\nA sample role.\n"}
+    out = it.run_policy_script("session-startup.py", {
+        "role": shaper_role() or "policymaker", "model": "default", "limit": c.params()["startup_token_warning"],
+        "shaper": True, "declared": None, "defaults": [], "fixed": sorted(documents), "documents": documents, "problems": [],
+        "contract": "", "prompt": "", "pending_notices": []}, max_bytes=session_startup.STARTUP_BYTES,
+        purpose=PURPOSE)
+    if out is not None:
+        session_startup.accepted(out, documents)
+
+
+def graph_rules_output():
+    """`graph-rules.py` on a one-task graph of the shaper (`iteration.validate_tasks`)."""
+    role = shaper_role()
+    if role:
+        it.policy_errors("graph-rules.py", {
+            "tasks": [{"id": "sample", "title": "A sample task", "role": role, "body": "A sample task."}], "ordered": False,
+            "taken": [], "roles": {name: profile["layer"] for name, profile in c.profiles().items()}}, purpose=PURPOSE)
+
+
+def shaper_output(staged):
+    """A script shaper's command runs on a copy of the tree with the `.session/` inputs a shaper is staged with (`staged`:
+    what `session-state.py` gave it, and the capabilities), within its session's time; the `.session/tasks.json` it leaves
+    meets the task-graph rules of the run of an iteration (`iteration.validate_tasks`). A graph longer than the engine
+    reads of a bundle's output (`check_results.HEAD`) is not judged here: the iteration reads it whole."""
+    role = shaper_role()
+    profile = c.profiles().get(role) if role else None
+    if not profile or profile.get("agent") is not False or not profile.get("command"):
+        return []
+    bundle = tempfile.mkdtemp(prefix="shaper-command-")
+    try:
+        tree = os.path.join(bundle, "tree")
+        shutil.copytree(".", tree, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        os.makedirs(os.path.join(tree, ".session"), exist_ok=True)
+        for path, value in dict(staged, **{"capabilities.json": session_inputs.capabilities()}).items():
+            session_context.write(os.path.join(tree, ".session"), path, value)
+        with open(os.path.join(bundle, "run.sh"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write('cd "$(dirname "$0")/tree" && bash -c %s >/dev/null 2>&1 && cat .session/tasks.json\n'
+                     % shlex.quote(profile["command"]))
+        ceiling = c.params()["ceilings"]["job_minutes"]
+        minutes = min(int(profile.get("timeout_minutes") or ceiling), ceiling)
+        out = check_results.run_bundle(bundle, minutes, "policy check: script shaper %s" % role, keep=check_results.HEAD)
+    finally:
+        shutil.rmtree(bundle, ignore_errors=True)
+    code, text = check_results.script_output("shaper command", out, check_results.HEAD)
+    if code != "0":
+        return ["script shaper `%s`: its command exited with %s or wrote no `.session/tasks.json`" % (role, code)]
+    if len(text) >= check_results.HEAD:
+        return []
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return ["script shaper `%s`: `.session/tasks.json` is not JSON" % role]
+    return ["script shaper `%s`: `.session/tasks.json`: %s" % (role, e) for e in it.validate_tasks(doc)]
+
+
+RULES = [unknown_params, shaper, layer_rules, script_outputs, model_aliases]
+NEEDS_GITHUB = (layer_rules, script_outputs)       # rules that run a policy script in the tokenless job: not where there is no running loop
+REPAIRS = {unknown_params: remove_unknown_params}       # rule -> repair(cwd) -> fixes, each {"file", "field", "value", "reason"}
+
+
+def reasons(cwd=".", activation=False, skip=()):
     """Why the definitions in `cwd` do not work with this engine, every rule's reasons in order (empty: the check passes).
     Raises ValueError for a catalog or params that cannot be read and PolicyScriptError for an invalid answer of a policy
-    script."""
-    return [reason for rule in RULES for reason in rule(cwd, activation)]
+    script. `skip`: rules left out."""
+    return [reason for rule in RULES if rule not in skip for reason in rule(cwd, activation)]
+
+
+def fix(cwd=".", activation=False, skip=()):
+    """Run the repair of every rule that has one, then the check: (the fixes made, the reasons still refusing). The
+    files of `cwd` change only here."""
+    fixes = [fx for rule in RULES if rule in REPAIRS for fx in REPAIRS[rule](cwd)]
+    return fixes, reasons(cwd, activation, skip)
+
+
+if __name__ == "__main__":
+    # The command line is for the engine update, which pauses the loop: no tokenless job runs, so NEEDS_GITHUB is skipped.
+    # Starting an iteration runs the whole check.
+    import json
+    import sys
+    skip = NEEDS_GITHUB
+    done, left = fix(skip=skip) if "--fix" in sys.argv[1:] else ([], reasons(skip=skip))
+    print(json.dumps({"fixes": done, "reasons": left, "skipped": [rule.__name__ for rule in skip]}, indent=2, default=str))
+    sys.exit(1 if left else 0)

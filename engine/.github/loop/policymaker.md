@@ -69,6 +69,11 @@ a role without an execution profile, a complete skill or a `command`, and your s
 
 ## Checking your policy
 
+Before you end the session, run the policy check from the root of your checkout:
+`python3 "$RUNNER_TEMP/trusted/policy_check.py" --session`. It runs every rule the merge applies, your policy scripts
+included, and prints one line per reason the engine would refuse the change; when it passes it prints that. Exit 1 means
+refused, 0 passes. Fix every reason and run it again until it passes.
+
 Before you end the session, check that the engine would run what you wrote without refusing it. The engine's policy
 check runs your policy scripts and a script shaper's command on facts it builds and names each output it would refuse.
 This checks structure, not what model sessions will produce. A script that fails only on real data fails the iteration

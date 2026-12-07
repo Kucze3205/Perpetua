@@ -280,6 +280,9 @@ jobs:
         if: steps.credential.outputs.dead != 'true'
         working-directory: work
         run: bash "$RUNNER_TEMP/trusted/prepare.sh"
+      - name: Get PyYAML for the policy check
+        if: needs.prep.outputs.role == 'policymaker'
+        run: pip install -q pyyaml
       - name: ${{ needs.prep.outputs.kind == 'agent' && format('Run LLM session ({0}, {1})', needs.prep.outputs.model, needs.prep.outputs.effort) || format('Run script session ({0})', needs.prep.outputs.role) }}
         if: steps.credential.outputs.dead != 'true'
         env:

@@ -281,11 +281,28 @@ def fix(cwd=".", activation=False, skip=()):
     return fixes, reasons(cwd, activation, skip)
 
 
+def session_reasons(cwd="."):
+    """The Policymaker's check in its session: every rule, at the activation of the boundary merge (`policy_apply`), whose
+    policy scripts run on this machine (`check_results.local_runs`): the session has no GitHub token and no tokenless job."""
+    with check_results.local_runs():
+        return reasons(cwd, True)
+
+
 if __name__ == "__main__":
-    # The command line is for the engine update, which pauses the loop: no tokenless job runs, so NEEDS_GITHUB is skipped.
-    # Starting an iteration runs the whole check.
+    # `--session`: the Policymaker's command (`python3 "$RUNNER_TEMP/trusted/policy_check.py" --session`): one line per reason,
+    # exit 1 when refused, 0 when it passes. An unreadable params file is one reason.
     import json
     import sys
+    if "--session" in sys.argv[1:]:
+        import yaml
+        try:
+            refused = session_reasons()
+        except (ValueError, yaml.YAMLError, it.PolicyScriptError) as error:
+            refused = [" ".join(str(error).split())]
+        print("\n".join(refused) if refused else "The policy check passes.")
+        sys.exit(1 if refused else 0)
+    # The engine update runs this (`--fix`), which pauses the loop: no tokenless job runs, so NEEDS_GITHUB is skipped.
+    # Starting an iteration runs the whole check.
     skip = NEEDS_GITHUB
     done, left = fix(skip=skip) if "--fix" in sys.argv[1:] else ([], reasons(skip=skip))
     print(json.dumps({"fixes": done, "reasons": left, "skipped": [rule.__name__ for rule in skip]}, indent=2, default=str))

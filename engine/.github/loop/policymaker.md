@@ -56,6 +56,7 @@ You set your own session in `policy/params.yml` `policymaker_session`: `model` (
 `max_turns` and `timeout_minutes`, within your own `ceilings` there and the job's limit; nothing of the owner's bounds them. A model alias is a provider + model pair
 (`fable: {provider: claude, model: claude-fable-5-2}`); every role names its alias in one place (its profile's `model`,
 yours in `policymaker_session.model`), so changing a role's model is one edit. Only the owner adds a session provider.
+If `.session/model-unavailable.json` exists, the provider no longer has the model of your alias (`alias`, `provider`, `model`): you run on the provider's default model so you can correct the alias. A regular role whose model is gone ends `blocked`, cause `start:model-unavailable`, naming the same three in its report.
 Engine permissions, tools and safeguards remain owner configuration.
 
 ## Organizing the execution phase
@@ -68,6 +69,11 @@ is due or an iteration fails. A shaper is always set: the engine refuses a chang
 a role without an execution profile, a complete skill or a `command`, and your session's report says why.
 
 ## Checking your policy
+
+Before you end the session, run the policy check from the root of your checkout:
+`python3 "$RUNNER_TEMP/trusted/policy_check.py" --session`. It runs every rule the merge applies, your policy scripts
+included, and prints one line per reason the engine would refuse the change; when it passes it prints that. Exit 1 means
+refused, 0 passes. Fix every reason and run it again until it passes.
 
 Before you end the session, check that the engine would run what you wrote without refusing it. The engine's policy
 check runs your policy scripts and a script shaper's command on facts it builds and names each output it would refuse.

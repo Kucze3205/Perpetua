@@ -35,6 +35,21 @@ if [ "$KIND" = script ]; then
   exit 0
 fi
 
+# The provider's own word on the model, now that the agent has its credential and before it starts: a model it no longer
+# has is not an agent error and nothing runs on another one in its place. A regular role's task ends here (the epilogue
+# closes it `blocked`, `start:model-unavailable`); the Policymaker, the only one who can fix the alias, starts on the
+# provider's default model and finds what is wrong in `.session/model-unavailable.json`.
+if [ "$(bash "$TRUSTED/provider.sh" model "$MODEL")" = unavailable ]; then
+  echo "$MODEL" > "$OUT/model-unavailable"
+  if [ "${ROLE:-}" != policymaker ]; then
+    echo 1 > "$OUT/agent-exit"
+    date +%s > "$OUT/agent-end"
+    exit 0
+  fi
+  python3 -c 'import json, os; print(json.dumps({"alias": os.environ["ALIAS"], "provider": os.environ["PROVIDER"], "model": os.environ["MODEL"]}))' > .session/model-unavailable.json
+  export MODEL="$FALLBACK_MODEL"
+fi
+
 export SESSION_END=$(( $(date +%s) + AGENT_TIMEOUT * 60 ))
 unset GH_TOKEN GITHUB_TOKEN
 bash "$TRUSTED/provider.sh" run

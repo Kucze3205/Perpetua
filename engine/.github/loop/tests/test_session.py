@@ -65,6 +65,19 @@ class ResolveTest(SessionCase):
         session_start.resolve(self.issue("policymaker"))
         self.assertEqual(self.outputs()["model"], "claude-fable-5-2")
 
+    def test_a_parked_session_resumes_on_its_own_provider_and_model_even_when_the_alias_moved(self):
+        self.params("{model: top}", "  mine: {provider: claude, model: claude-opus-5-5}" + chr(10))
+        n = self.issue(labels=["model:mine"])
+        session_start.resolve(n)
+        self.assertEqual(self.outputs()["model"], "claude-opus-5-5")
+        c.update_report(n, {"status": "paused", "provider": "claude", "model": "claude-opus-5-5"})
+        self.params("{model: top}", "  mine: {provider: claude, model: claude-fable-5-2}" + chr(10))
+        session_start.resolve(n)
+        self.assertEqual((self.outputs()["provider"], self.outputs()["model"]), ("claude", "claude-opus-5-5"))
+        other = self.issue(labels=["model:mine"])            # the new alias is for the next sessions
+        session_start.resolve(other)
+        self.assertEqual(self.outputs()["model"], "claude-fable-5-2")
+
     def test_an_alias_the_policy_does_not_have_blocks_the_session_with_its_name(self):
         n = self.issue(labels=["model:nowhere"])
         with self.assertRaises(SystemExit):
@@ -156,6 +169,17 @@ class StageTest(SessionCase):
         self.assertIn(".session/", read(os.path.join(work, ".git", "info", "exclude")))
         hook = json.loads(read(os.path.join(trusted, "settings.json")))
         self.assertIn("remaining.py", hook["hooks"]["PostToolUse"][0]["hooks"][0]["command"])
+
+    def test_the_policymaker_gets_the_policy_check_and_only_the_policymaker(self):
+        n = self.issue(role="policymaker")
+        trusted = os.path.join(self.w.tmp, "trusted-policymaker")
+        fakes.stage_session(n, self.work(), trusted)
+        for f in ("policy_check.py", "common.py", "iteration.py"):
+            self.assertTrue(os.path.exists(os.path.join(trusted, f)), f)
+        n = self.issue(role="worker")
+        trusted = os.path.join(self.w.tmp, "trusted-worker")
+        fakes.stage_session(n, self.work(), trusted)
+        self.assertFalse(os.path.exists(os.path.join(trusted, "policy_check.py")))
 
     def test_machine_preparation_is_the_script_of_policy(self):
         n = self.issue()

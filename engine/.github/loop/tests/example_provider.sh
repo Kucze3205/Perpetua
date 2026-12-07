@@ -12,9 +12,10 @@ case "${1:-}" in
   install) exit 0 ;;
   version) echo "example-cli 1.0.0"; exit 0 ;;
   credential) case "$TOKEN" in ""|dead) echo 401 ;; *) echo 200 ;; esac; exit 0 ;;
+  model) if [ "${2:-}" = example-gone ] && [ -n "$TOKEN" ]; then echo unavailable; else echo available; fi; exit 0 ;;
   limit) if [ "$TOKEN" = limited ]; then echo "true 2030-01-02T03:04:05Z"; else echo false; fi; exit 0 ;;
   run) ;;
-  *) echo "usage: provider.sh install VERSION | version | credential | limit | run" >&2; exit 2 ;;
+  *) echo "usage: provider.sh install VERSION | version | credential | limit | model NAME | run" >&2; exit 2 ;;
 esac
 
 env | cut -d= -f1 > "$OUT/example-env"

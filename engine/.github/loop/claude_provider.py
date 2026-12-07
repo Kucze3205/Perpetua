@@ -19,6 +19,7 @@ SCRIPT = "claude_provider.sh"
 FILES = ("stream_filter.py", "claude_provider.py")     # what `SCRIPT` needs beside it on the session's machines
 RESULT = "claude-execution-output.json"                # the `result` event, written by stream_filter.py
 STREAM = "stream.ndjson"                               # the raw stream of the session, written by stream_filter.py
+DEFAULT_MODEL = "claude-sonnet-5-5"                    # what a session falls back to when its own model is unavailable; changes with the engine
 WINDOWS = ("five_hour", "seven_day")                   # the limit windows a snapshot reads
 API = "https://api.anthropic.com/v1/"
 HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20"}
@@ -59,6 +60,21 @@ def probe():
         return e.code
     except OSError:
         return 0    # a transient network failure is not a dead credential
+
+
+def model_unavailable(model):
+    """Whether the provider does not know `model` any more (retired, gone from the subscription): HTTP 404 on one token of
+    output. A limit (429), a dead credential, no credential or a network failure says nothing about the model: False."""
+    if not os.environ.get(CREDENTIAL):
+        return False
+    try:
+        urllib.request.urlopen(request("messages", {"model": model, "max_tokens": 1,
+                                                    "messages": [{"role": "user", "content": "ok"}]}), timeout=30)
+    except urllib.error.HTTPError as e:
+        return e.code == 404
+    except OSError:
+        pass
+    return False
 
 
 def probe_limit():
@@ -199,14 +215,17 @@ def text_reset(raw, ref=None):
 
 def main(argv):
     """`credential`: the probe's HTTP status. `limit`: the engine's own check of a usage limit, `true RESET`, `true` (no reset
-    said) or `false`. What the session job and "Check the usage limit" print to their outputs."""
+    said) or `false`; `model NAME`: `unavailable` when the provider does not know the model, else `available`. What the
+    session job and "Check the usage limit" print to their outputs."""
     if argv[1:] == ["credential"]:
         print(probe())
     elif argv[1:] == ["limit"]:
         limited, reset = probe_limit()
         print(("true " + iso(reset) if reset else "true") if limited else "false")
+    elif argv[1:2] == ["model"] and len(argv) == 3:
+        print("unavailable" if model_unavailable(argv[2]) else "available")
     else:
-        sys.stderr.write("usage: claude_provider.py credential | limit" + chr(10))
+        sys.stderr.write("usage: claude_provider.py credential | limit | model NAME" + chr(10))
         return 2
     return 0
 

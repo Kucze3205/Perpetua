@@ -15,12 +15,16 @@ A provider is a Python module (the engine's half) and a shell script (its half o
   status of its credential (200 alive, 401 dead, 403 revoked, anything else unknown: the agent does not start on 401 or
   403), `SCRIPT limit` is the engine's own check of a usage limit, run on a fresh machine after an agent that ended with
   an error (`true RESET`, `true` or `false`; RESET as 2030-01-02T03:04:05Z: only this parks the session, and it sets the
-  clock). `SCRIPT run` runs the whole session (model `$MODEL`, effort `$EFFORT`, `$MAX_TURNS`, `$AGENT_TIMEOUT` minutes,
+  clock), `SCRIPT model NAME` prints `unavailable` when the provider does not know the model (retired, gone from the
+  subscription: for Claude an HTTP 404; a usage limit is not that) and anything else when it does or cannot tell. It
+  runs in the session job where the credential is, before the agent starts (`agent.sh`). `SCRIPT run` runs the whole session (model `$MODEL`, effort `$EFFORT`, `$MAX_TURNS`, `$AGENT_TIMEOUT` minutes,
   prompt `$TRUSTED/prompt.md`, engine contract `$TRUSTED/contract.md`, in the task's checkout, where the agent writes
   `.session/report.md`) and exits with the CLI's code. While it runs it shows the Session timeline in the job log and writes
   it to `$RUNNER_TEMP/stream.ndjson` (the `stream` artifact and the Session summary are made from that file, in the event
   shape of `claude --output-format stream-json`: `stream_filter.py` does both from such a stream). What its `result` reads
   it leaves in `$RUNNER_TEMP/provider-result.json` (Claude's own files have their own names);
+- `DEFAULT_MODEL`: the model a session falls back to when its own is unavailable (only the Policymaker's: it is the one
+  who can fix the alias; any other role's task ends `blocked`, cause `start:model-unavailable`);
 - `result(tmp, exit_code)`: what the session left in `tmp`, in the common shape: `cause` (verbatim, empty when none),
   `limited` and `reset` (the session says it hit the provider's usage limit, and when that resets: a datetime or None),
   `usage` (the report fields `turns`, `peak_context`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `models`),

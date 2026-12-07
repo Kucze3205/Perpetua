@@ -226,6 +226,12 @@ A provider gives the engine:
   alias a role names whose model is not on its provider's kept list, at the merge of `policy/` and in the Policymaker's
   session, and the Policymaker sees every provider's list (or `null`) and its `changed_at` in `.session/loop-state.json`
   (`provider_models`). A provider without a list gets no such check at the merge; its sessions' start still asks it.
+  Claude's list is the ids `GET /v1/models` answers to the subscription token (`claude_provider.models`; none when the call
+  fails or the answer is not one complete page). Live test #440 saw 14 ids. Whether the list is the subscription's own or
+  the whole catalog is not known, so the policy refuses an alias on an id the list lacks, and the docs claim nothing about
+  the plan or about why an id is missing. The credential check makes two `GET /v1/models` calls per session (the probe and
+  the list). The cost of these calls against the 5-hour and 7-day limit is not measured: #440 saw no `anthropic-ratelimit-*`
+  headers.
 
 `session_provider.py` lists the exact names. The staged `settings.json`, `mcp.json` and `tools` are in Claude Code's
 format; the Session timeline uses the event shape of `claude --output-format stream-json`.

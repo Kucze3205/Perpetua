@@ -1,8 +1,10 @@
 """The Claude session provider, the only one in the box (`session_provider` names the interface, ADR-0008): Claude Code
 (`claude -p`) on a subscription token. Its shell half, `claude_provider.sh`, installs the CLI and runs the session; this half
-checks the credential, reads what the CLI left and checks a limit the session claims. Pure reading and HTTP, no GitHub.
-Standard library only: the shell half runs it alone on the session's machines (`credential`, `limit`), without the engine.
+checks the credential, lists its models, reads what the CLI left and checks a limit the session claims. Pure reading and HTTP,
+no GitHub. Standard library only: the shell half runs it alone on the session's machines (`credential`, `limit`, `model`,
+`models`), without the engine.
 """
+import http.client
 import json
 import os
 import re
@@ -53,7 +55,8 @@ def request(path, data=None):
 
 
 def probe():
-    """Credential probe: 200 alive, 401 dead, 403 revoked. Costs no subscription quota."""
+    """Credential probe: `GET /v1/models`, HTTP 200 alive, 401 dead, 403 revoked. Whether this call draws on the usage limit
+    is not measured (#440 saw no limit headers): nothing here assumes it does not."""
     try:
         return urllib.request.urlopen(request("models"), timeout=20).status
     except urllib.error.HTTPError as e:
@@ -62,9 +65,26 @@ def probe():
         return 0    # a transient network failure is not a dead credential
 
 
+def models():
+    """The ids of `GET /v1/models` (`data`), see session-boundary.md. None when there is no credential, the call fails, or the
+    answer is not one complete page: a partial list would refuse models the provider has."""
+    if not os.environ.get(CREDENTIAL):
+        return None
+    try:
+        with urllib.request.urlopen(request("models"), timeout=20) as reply:
+            page = json.loads(reply.read().decode("utf-8", errors="replace"))
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    rows = page.get("data") if isinstance(page, dict) else None
+    if not isinstance(rows, list) or page.get("has_more") or not rows:
+        return None
+    ids = [row.get("id") for row in rows if isinstance(row, dict)]
+    return ids if len(ids) == len(rows) and all(isinstance(i, str) for i in ids) else None
+
+
 def model_unavailable(model):
-    """Whether the provider does not know `model` any more (retired, gone from the subscription): HTTP 404 on one token of
-    output. A limit (429), a dead credential, no credential or a network failure says nothing about the model: False."""
+    """Whether the provider does not know `model` (retired or unknown): HTTP 404 on one token of output. A limit (429), a
+    dead credential, no credential or a network failure says nothing about the model: False."""
     if not os.environ.get(CREDENTIAL):
         return False
     try:
@@ -215,8 +235,9 @@ def text_reset(raw, ref=None):
 
 def main(argv):
     """`credential`: the probe's HTTP status. `limit`: the engine's own check of a usage limit, `true RESET`, `true` (no reset
-    said) or `false`; `model NAME`: `unavailable` when the provider does not know the model, else `available`. What the
-    session job and "Check the usage limit" print to their outputs."""
+    said) or `false`; `model NAME`: `unavailable` when the provider does not know the model, else `available`; `models`: the
+    ids it has now, one per line, or exit 1 with nothing printed. What the session job and "Check the usage limit" print to
+    their outputs."""
     if argv[1:] == ["credential"]:
         print(probe())
     elif argv[1:] == ["limit"]:
@@ -224,8 +245,13 @@ def main(argv):
         print(("true " + iso(reset) if reset else "true") if limited else "false")
     elif argv[1:2] == ["model"] and len(argv) == 3:
         print("unavailable" if model_unavailable(argv[2]) else "available")
+    elif argv[1:] == ["models"]:
+        ids = models()
+        if ids is None:
+            return 1                       # no list: nothing printed
+        print("\n".join(ids))
     else:
-        sys.stderr.write("usage: claude_provider.py credential | limit | model NAME" + chr(10))
+        sys.stderr.write("usage: claude_provider.py credential | limit | model NAME | models" + chr(10))
         return 2
     return 0
 

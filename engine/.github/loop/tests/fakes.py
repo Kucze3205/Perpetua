@@ -668,6 +668,12 @@ audit:
 """
 
 
+# The ids `GET /v1/models` answered with the subscription token in the live test #440 (2026-12-05), in its order.
+CLAUDE_MODEL_IDS = ("claude-fable-5-2", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1",
+                   "claude-opus-5", "claude-sonnet-5", "claude-fable-5", "claude-opus-4-8", "claude-opus-4-7",
+                   "claude-sonnet-4-6", "claude-opus-4-6", "claude-opus-4-5-20251101", "claude-haiku-4-5-20251001")
+
+
 POLICY_PARAMS = """shaper: orchestrator
 models:
   default: {provider: claude, model: claude-sonnet-5-5}

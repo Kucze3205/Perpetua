@@ -49,7 +49,7 @@ def alias_of(i, role, p):
 def parked_pair(i):
     """The provider + model a parked session ran on: its resume starts on them, whatever its alias names by now (a new alias
     is for the next sessions). None: the session is not parked, or nothing was recorded."""
-    f = c.report_fields(i["number"])
+    f = c.report_fields(i["number"]) if i.get("number") else {}      # setup validates a role on an issue that does not exist
     if f.get("status") == "paused" and f.get("model") and f.get("provider") in session_provider.PROVIDERS:
         return {"provider": f["provider"], "model": f["model"]}
     return None

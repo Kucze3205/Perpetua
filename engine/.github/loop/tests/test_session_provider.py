@@ -142,12 +142,12 @@ class ModelListTest(unittest.TestCase):
         return got, called
 
     @staticmethod
-    def page(ids=fakes.CLAUDE_LIST_440, **more):
+    def page(ids=fakes.CLAUDE_MODEL_IDS, **more):
         return json.dumps(dict({"data": [{"type": "model", "id": i} for i in ids], "has_more": False}, **more)).encode()
 
     def test_the_ids_the_answer_lists_are_the_list_in_its_order(self):
         got, called = self.asked(self.page())
-        self.assertEqual(got, list(fakes.CLAUDE_LIST_440))
+        self.assertEqual(got, list(fakes.CLAUDE_MODEL_IDS))
         self.assertIn("/v1/models", called.call_args[0][0].full_url)
 
     def test_without_a_credential_nothing_is_asked(self):

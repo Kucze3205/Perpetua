@@ -1,8 +1,10 @@
 """The Claude session provider, the only one in the box (`session_provider` names the interface, ADR-0008): Claude Code
 (`claude -p`) on a subscription token. Its shell half, `claude_provider.sh`, installs the CLI and runs the session; this half
-checks the credential, reads what the CLI left and checks a limit the session claims. Pure reading and HTTP, no GitHub.
-Standard library only: the shell half runs it alone on the session's machines (`credential`, `limit`), without the engine.
+checks the credential, lists its models, reads what the CLI left and checks a limit the session claims. Pure reading and HTTP,
+no GitHub. Standard library only: the shell half runs it alone on the session's machines (`credential`, `limit`, `model`,
+`models`), without the engine.
 """
+import http.client
 import json
 import os
 import re
@@ -64,15 +66,14 @@ def probe():
 
 
 def models():
-    """The model ids the provider has now: the `data` ids of `GET /v1/models` (#440: 200 on the subscription token). Whether
-    that list is the subscription's own or the whole catalog is not known. None when there is no credential, the call fails,
-    or the answer is not one complete page: a partial list would refuse models the provider has."""
+    """The ids of `GET /v1/models` (`data`), see session-boundary.md. None when there is no credential, the call fails, or the
+    answer is not one complete page: a partial list would refuse models the provider has."""
     if not os.environ.get(CREDENTIAL):
         return None
     try:
         with urllib.request.urlopen(request("models"), timeout=20) as reply:
             page = json.loads(reply.read().decode("utf-8", errors="replace"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
     rows = page.get("data") if isinstance(page, dict) else None
     if not isinstance(rows, list) or page.get("has_more") or not rows:

@@ -295,14 +295,21 @@ class ProviderModelsTest(PolicyCheckCase):
         self.keep(["claude-sonnet-5-5", "claude-opus-5-5"])
         self.assertEqual(policy_check.reasons(self.w.loop), [])
 
-    def test_the_ids_listed_in_440_pass_the_engines_defaults_and_refuse_a_retired_id(self):
-        self.keep(list(fakes.CLAUDE_LIST_440))
+    def test_the_listed_ids_pass_the_engines_defaults_and_refuse_an_id_they_lack(self):
+        self.keep(list(fakes.CLAUDE_MODEL_IDS))
         self.assertEqual(policy_check.reasons(self.w.loop), [])
         reasons = self.with_params(fakes.POLICY_PARAMS.replace("opus: {provider: claude, model: claude-opus-5-5}",
                                                                "opus: {provider: claude, model: claude-2.1}"))
         self.assertTrue(reasons)                                   # the role and the Policymaker both name `opus`
         for reason in reasons:
             self.assertIn("model `claude-2.1`", reason)
+        here = os.getcwd()
+        os.chdir(self.w.loop)
+        try:
+            seen = provider_models.lists()["claude"]["models"]     # what the Policymaker's loop-state.json shows
+        finally:
+            os.chdir(here)
+        self.assertEqual(seen, list(fakes.CLAUDE_MODEL_IDS))
 
     def test_a_provider_without_a_list_is_not_checked(self):
         self.keep(None)
@@ -388,7 +395,7 @@ class MergeRefusesTest(LayeredSessionCase):
         self.assertNotIn("policymaker_session", self.w.origin_file("policy/params.yml"))
 
     def test_a_policymaker_change_naming_a_claude_model_the_listing_no_longer_has_is_refused_at_the_merge(self):
-        self.w.push_main({provider_models.PATH: json.dumps({"claude": {"models": list(fakes.CLAUDE_LIST_440), "changed_at": "2030-01-01T00:00:00Z"}})},
+        self.w.push_main({provider_models.PATH: json.dumps({"claude": {"models": list(fakes.CLAUDE_MODEL_IDS), "changed_at": "2030-01-01T00:00:00Z"}})},
                          "a Claude session kept the list of #440")
         c.sync_main()
         n = self.issue("policymaker")

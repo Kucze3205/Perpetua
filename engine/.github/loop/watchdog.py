@@ -65,6 +65,27 @@ def stage_failed(n, why):
     c.workflow_run("resume.yml", issue=n)
 
 
+def dead_credential(n, provider, code):
+    """The session job found the credential of session n's provider dead (`code`: 401, 403) and did not start the agent: the
+    session is parked to start again once the owner has closed the outage that names the provider. Ends in a red run (an
+    e-mail to the author of the workflow file)."""
+    title, why, todo = provider.dead_credential(code)
+    c.update_report(n, {"status": "paused", "cause": "credential:%s" % code, "resume_after": c.iso()}, "The session did not start: %s" % why)
+    c.edit_labels(n, add=["blocked:rate-limit"])
+    if not c.outage_open():
+        c.open_outage(title, why, todo)
+    raise SystemExit("outage: " + title)
+
+
+def model_unavailable(n, alias, provider, model):
+    """The provider told, before the agent of session n started, that it no longer has the session's model. Not an agent error:
+    the task ends `blocked` (never `crashed`: outside the crash series, no resume) and no other model runs it. The reason is in
+    its report, where the Policymaker reads the loop's state and corrects the alias."""
+    why = "The session did not start: model unavailable (alias `%s`, provider `%s`, model `%s`)." % (alias, provider, model)
+    closing.close_out(n, c.issue(n), "blocked", {"cause": "start:model-unavailable"}, why)
+    reconcile()
+
+
 def reconcile():
     """End of every session: a loop with no commitments moves on at once, not at the next cron (it lags by hours)."""
     if c.guard_ok() and not c.outage_open():

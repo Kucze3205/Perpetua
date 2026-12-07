@@ -48,6 +48,18 @@ def fix_round(n, f, upd, why):
     return True
 
 
+def confirmed_limit():
+    """What the engine's own check of the provider's usage limit found ("Check the usage limit", a job of its own on the
+    provider's credential, after an agent that ended with an error; its outputs `LIMITED`, `LIMIT_RESET`): (limited, reset).
+    It did not run or said nothing: no limit."""
+    if os.environ.get("LIMITED") != "true":
+        return False, None
+    try:
+        return True, c.parse_time(os.environ.get("LIMIT_RESET") or "")
+    except ValueError:
+        return True, None
+
+
 def finalize(n, work):
     tmp = os.environ.get("RUNNER_TEMP", tempfile.gettempdir())
     i = c.issue(n)
@@ -80,8 +92,8 @@ def finalize(n, work):
         got = provider.result(tmp, exit_code)
         cause, limited, reset, limits = got["cause"], got["limited"], got["reset"], got["limits"]
         if limited and status not in c.AGENT_STATUSES:
-            # the status files are the session's data: only the engine's own probe parks the loop, and it sets the clock
-            limited, reset = provider.probe_limit()
+            # the status files are the session's data: only the engine's own check parks the loop, and it sets the clock
+            limited, reset = confirmed_limit()
         upd["cause"] = cause or None
         upd.update(got["usage"])
         upd.update(provider=provider.NAME, model=os.environ.get("MODEL") or None, effort=os.environ.get("EFFORT") or None)
@@ -184,7 +196,8 @@ def note_startup_budget(n, policy_results):
 
 def epilogue(n, artifact, baseline, digest, policy_results):
     """The epilogue job, on a fresh runner: first the verdict of the policy scripts' job (`POLICY_OK`, `POLICY_ERROR`, `POLICY_DIGEST`
-    and its artifact `policy_results`: a refusal is the policy's fault, or GitHub's and a retry); then takes the session's results
+    and its artifact `policy_results`: a refusal is the policy's fault, or GitHub's and a retry) and of the session job's check
+    of the provider's credential (`CREDENTIAL`, an HTTP status: a dead one is an outage) and of its model (`MODEL_UNAVAILABLE`); then takes the session's results
     in (`receive`) and the results of "Check the results" only from that job's output (`CHECKS_RESULTS`, `check_results.accept`),
     and finalizes."""
     env = os.environ.get
@@ -194,6 +207,13 @@ def epilogue(n, artifact, baseline, digest, policy_results):
     if why:             # GitHub's failure: the session is tried again, the iteration and the sessions beside it go on
         watchdog.stage_failed(n, why)
         return
+    if env("CREDENTIAL") in ("401", "403"):      # the session job's check of the provider's credential: the agent never started
+        watchdog.dead_credential(n, session_provider.get(env("PROVIDER")), env("CREDENTIAL"))
+    if env("MODEL_UNAVAILABLE") == "true":       # the provider's word before the agent started (agent.sh)
+        if env("ROLE") != "policymaker":
+            watchdog.model_unavailable(n, env("ALIAS"), env("PROVIDER"), env("MODEL"))
+            return
+        os.environ["MODEL"] = session_provider.get(env("PROVIDER")).DEFAULT_MODEL      # it ran on the default model
     note_startup_budget(n, policy_results)
     tmp = os.environ.get("RUNNER_TEMP", tempfile.gettempdir())
     work = receive(n, artifact, baseline, digest, tmp)

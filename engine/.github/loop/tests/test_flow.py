@@ -243,10 +243,11 @@ class ShaperFailureTest(Flow):
 class ScriptShaperTest(Flow):
     """A policy alone runs the iterations: a script role is the shaper, no Policymaker orders anything."""
     PROFILE = 'planner:\n  agent: false\n  command: "python3 execution/plan.py"\n  write: []\n'
+    PLAN = "import json\njson.dump({'tasks': [%r]}, open('.session/tasks.json', 'w'))\n" % task("planned")    # the policy check runs it
 
     def setUp(self):
         super().setUp()
-        self.w.push_main({"execution/profiles.yml": fakes.EXECUTION_PROFILES + self.PROFILE,
+        self.w.push_main({"execution/profiles.yml": fakes.EXECUTION_PROFILES + self.PROFILE, "execution/plan.py": self.PLAN,
                           "policy/params.yml": fakes.POLICY_PARAMS.replace("shaper: orchestrator", "shaper: planner")}, "script shaper")
         c.sync_main()
 
@@ -317,7 +318,8 @@ class GraphRulesTest(Flow):
     def test_an_answer_the_engine_refuses_fails_the_iteration_and_rolls_policy_back(self):
         fakes.sh(self.w.loop, "git", "tag", "-f", "setup-baseline")
         self.set_script("print('{\"errors\": \"no\"}')\n")
-        start.start_iteration()
+        with self.past_the_check():
+            start.start_iteration()
         self.w.session(self.session_issue("orchestrator"), session_files={"tasks.json": tasks_json(task("a"))})
         self.assertEqual(self.record(0)["status"], "failed")
         c.sync_main()

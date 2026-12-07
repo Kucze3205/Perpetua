@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import fakes
 from fakes import common as c, iteration as it
-import claude_provider
 import session_start
 import owner_requests as requests
 from session_fixtures import SessionCase, read
@@ -72,38 +71,6 @@ class ResolveTest(SessionCase):
             session_start.resolve(n)
         self.assertEqual((self.hub.report(n)["status"], self.hub.report(n)["cause"]), ("blocked", "start:model-alias"))
         self.assertIn("nowhere", self.hub.prose(n))
-
-    def test_a_model_the_provider_no_longer_has_ends_a_regular_role_without_a_crash_or_a_swap(self):
-        self.hub.gone_models = {"claude-opus-5-5"}
-        n = self.issue(labels=["model:opus"])
-        with self.assertRaises(SystemExit):
-            session_start.resolve(n)
-        r = self.hub.report(n)
-        self.assertEqual((r["status"], r["cause"]), ("blocked", "start:model-unavailable"))      # not `crashed`: no streak, no resume
-        self.assertIn("`opus`", self.hub.prose(n))
-        self.assertIn("claude-opus-5-5", self.hub.prose(n))
-
-    def test_the_policymaker_starts_on_the_default_model_and_is_told_which_model_is_gone(self):
-        self.params("{model: top}", "  top: {provider: claude, model: claude-opus-5-5}\n")
-        self.hub.gone_models = {"claude-opus-5-5"}
-        n = self.issue("policymaker")
-        session_start.resolve(n)
-        o = self.outputs()
-        self.assertEqual((o["provider"], o["model"]), ("claude", claude_provider.DEFAULT_MODEL))
-        gone = {"alias": "top", "provider": "claude", "model": "claude-opus-5-5"}
-        self.assertEqual(json.loads(o["unavailable"]), gone)
-        work = self.work()
-        with patch.dict(os.environ, {"UNAVAILABLE": o["unavailable"]}):
-            fakes.stage_session(n, work, os.path.join(self.w.tmp, "trusted-gone"))
-        self.assertEqual(json.loads(read(os.path.join(work, ".session", "model-unavailable.json"))), gone)
-
-    def test_a_working_model_leaves_no_notice(self):
-        n = self.issue("policymaker")
-        session_start.resolve(n)
-        self.assertEqual(self.outputs()["unavailable"], "")
-        work = self.work()
-        fakes.stage_session(n, work, os.path.join(self.w.tmp, "trusted-ok"))
-        self.assertFalse(os.path.exists(os.path.join(work, ".session", "model-unavailable.json")))
 
     def test_the_policy_owns_its_aliases_whole(self):
         self.w.push_main({"policy/params.yml": "shaper: orchestrator\nmodels:\n  default: {provider: claude, model: claude-haiku-5-5}\n"}, "own aliases")

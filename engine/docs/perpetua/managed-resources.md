@@ -80,6 +80,11 @@ tree's definitions are refused, and a merge of a change to `execution/` or `poli
 `policy/params.yml` holds only the engine's knobs, the fields with a default in `common.PARAMS_DEFAULTS` (any key under
 `models`, whose keys are the policy's aliases): a field the engine does not read, such as `context.foo` or the removed
 `limits.merge_conflict_retries`, fails the check; the policy keeps its own knobs in its own files in `policy/`.
+A rule may carry a repair (`policy_check.REPAIRS`, rule to `repair(cwd)` returning fixes `{file, field, value, reason}`):
+`policy_check.fix(tree)` runs the repairs, then the check, and returns the fixes and the reasons still refusing. The
+repair of `unknown_params` deletes only the field's lines (comments and order stay; a section left empty goes too; a field
+in flow style stays and is refused). The engine update runs it as `python3 .github/loop/policy_check.py --fix`, without
+the rules that need the tokenless job (`NEEDS_GITHUB`).
 
 The engine checks the structure of the catalog (valid YAML, role names, one profile per role, no `layer` field, no links,
 no Policymaker profile in a layer) and the shaper: `shaper` in `policy/params.yml` must name a role with an execution
@@ -92,6 +97,30 @@ applies from the next change. Invalid output is not an error list: it fails the 
 
 Likewise `policy/graph-rules.py`, when present, adds task-graph rules: facts `{tasks, ordered, taken, roles}`, answer
 `{"errors": [...]}`. It runs only for a graph the engine accepted, so policy can refuse more and never less.
+
+**The check at the start of an iteration.** Every start that would open an iteration first runs the policy check on the default
+branch (`policy_hold.start_ok`). A failing check opens no iteration and opens one owner request listing the reasons and what to
+fix (`policy_hold.hold`, one request per `ref`, so the next starts open no more); the iterations stay held, and once the check
+passes the next start closes the request (`policy_hold.release`) and opens the iteration, with nothing asked of the owner. A check
+that could not run because GitHub or the tokenless job failed is an outage, not a policy error: no request, no iteration, the next
+start tries again. `hold` and `release` are not tied to this check: a rollback of `policy/` can hold with its own `ref`.
+The check's policy scripts run with the trigger in *Decide whether the Policymaker runs* (`policy_hold.plan`, recorded by
+`iteration_start.prepare`), not in Tokenless runs of their own; its runs are named `policy check: ...` wherever they run.
+A policy script whose answer the check sees wrong on its sample facts holds the start for the owner; one wrong only on the
+real facts fails the iteration and rolls `policy/` back, as before.
+
+Open working assumption (not a decision, #416): the owner's manual edit of `policy/params.yml` on the default branch is checked
+only at the start of an iteration, not at the push. A check at the push, if the owner wants one, is a separate change; nothing
+here prevents it.
+
+The check also runs the tree's own policy scripts (`policymaker-trigger.py`, `session-state.py`, `session-startup.py`,
+`graph-rules.py`, a changed `layer-rules.py`) and a script shaper's command on facts the engine builds for a loop that has
+closed no iteration, as the engine runs them (no token, the same time and output limits), and refuses an output the run
+of an iteration would refuse, by the same rule (`iteration_start.trigger_reason`, `session_context.accepted`,
+`session_startup.accepted`, `iteration.policy_errors`, `iteration.validate_tasks` for the shaper's `.session/tasks.json`).
+It checks that the engine runs what the policy holds, not what it decides: a script that fails only on real data still
+fails the iteration that runs it. While "Prepare the checks" plans, the scripts are recorded and their stand-in output
+is no reason.
 
 ## Layered activation and recovery
 

@@ -1,11 +1,13 @@
 """Iteration world and helpers shared by behavior-specific flow suites."""
 import json
 import unittest
+from unittest import mock
 
 import fakes
 from fakes import common as c, iteration as it, task, tasks_json
 from gate_fixtures import GATE_SH, SCRIPT_GATE
 import iteration_start as start
+import policy_hold
 
 
 class Flow(unittest.TestCase):
@@ -26,6 +28,11 @@ class Flow(unittest.TestCase):
         self.w.close()
 
     # -- helpers
+    def past_the_check(self):
+        """The start's policy check passes whatever policy/ holds. A script answer it can see wrong (on its sample facts)
+        holds the start for the owner (`test_policy_hold`); one wrong only on the real facts meets the run, as here."""
+        return mock.patch.object(policy_hold, "start_ok", lambda: True)
+
     def open_iteration(self):
         return it.open_iteration()
 

@@ -56,7 +56,7 @@ You set your own session in `policy/params.yml` `policymaker_session`: `model` (
 `max_turns` and `timeout_minutes`, within your own `ceilings` there and the job's limit; nothing of the owner's bounds them. A model alias is a provider + model pair
 (`fable: {provider: claude, model: claude-fable-5-2}`); every role names its alias in one place (its profile's `model`,
 yours in `policymaker_session.model`), so changing a role's model is one edit. Only the owner adds a session provider.
-If `.session/model-unavailable.json` exists, the provider no longer has the model of your alias (`alias`, `provider`, `model`): you run on the engine's default Claude model so you can correct the alias. A regular role whose model is gone ends `blocked` with cause `start:model-unavailable` and the same three names in its report.
+If `.session/model-unavailable.json` exists, the provider no longer has the model of your alias (`alias`, `provider`, `model`): you run on the provider's default model so you can correct the alias. A regular role whose model is gone ends `blocked`, cause `start:model-unavailable`, naming the same three in its report.
 Engine permissions, tools and safeguards remain owner configuration.
 
 ## Organizing the execution phase
@@ -70,19 +70,36 @@ a role without an execution profile, a complete skill or a `command`, and your s
 
 ## Checking your policy
 
-Before you end the session, check that the engine would run what you wrote without refusing it. Run your policy scripts
-with `python3` on a facts file in the format their docstrings describe, and check each prints the object the engine
-expects; run a script shaper's command and check its `.session/tasks.json` against the task-graph rules of the
-protocol (roles with profiles, aliases and efforts from the params, ceilings, at most 50 tasks). This checks structure,
-not what model sessions will produce. Whatever you miss fails the iteration that runs it and calls you back.
+Before you end the session, check that the engine would run what you wrote without refusing it. The engine's policy
+check runs your policy scripts and a script shaper's command on facts it builds and names each output it would refuse.
+This checks structure, not what model sessions will produce. A script that fails only on real data fails the iteration
+that runs it and calls you back.
 
 ## Reading token use
 
-Each iteration's `outcome.tokens.cache_read_share` is the part of its context tokens read from the prompt cache. Claude
-sessions of many turns normally read most of their context (about 80-95%). A share that stays near a few percent over
-long sessions means each turn is written anew: the quota goes much faster than the context size explains. The cause is
-then in how the model is called, so propose an engine change; see "Model transports" in `docs/perpetua/session-boundary.md`.
-Short sessions read little by nature: judge the share only where sessions have many turns.
+Each iteration's record has `outcome.tokens`, the sum over its sessions: the totals `in`, `out`, `cache_read`, `cache_write`,
+`cache_read_share` (the part of the context tokens read from the prompt cache), `cache_read_per_turn` (the mean cache read of
+a turn, null without turns) and `limit_snapshot`. Each entry of `outcome.sessions` has `cache_read_per_turn` for that
+session and `limit_snapshots`, one entry per pass of the session.
+
+Cache reads also use the subscription limit, less than fresh input. Their weight is not published, so use no multiplier.
+Token counts approximate the limit's use.
+
+A high cache share does not make a task cheap. Claude sessions of many turns normally read most of their context (about
+80-95%), and a session with millions of cache reads over many turns uses the limit despite that share. Judge the cost by
+`cache_read_per_turn` and the total tokens, not by the share.
+
+A share that stays near a few percent over long sessions means each turn is written anew: the quota goes much faster than
+the context size explains. The cause is then in how the model is called, so propose an engine change; see "Model
+transports" in `docs/perpetua/session-boundary.md`. Short sessions read little by nature: judge the share only where
+sessions have many turns.
+
+`outcome.tokens.limit_snapshot` shows how much of the 5-hour (`five_hour`) and 7-day (`seven_day`) limit windows was used:
+`used_pct` and `resets_at` per window, and `ended_at`. It is the snapshot of the pass that ended last in the iteration,
+even when that pass measured nothing. A window is null when the provider did not report it. A pass without a usage event
+for the windows has `"measured": false`: no measurement, not zero. That last pass then hides any earlier reading of the
+iteration. Do not compute a session's cost from the difference of two percentages: resumes after a limit and parallel
+sessions break it.
 
 ## What you never do
 

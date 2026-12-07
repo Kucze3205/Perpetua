@@ -40,7 +40,6 @@ PATCHED = ["variable", "issue", "list_issues", "create_issue", "edit_labels", "c
            "post_comment", "patch_comment", "blockers", "blocking", "add_blocker", "workflow_run", "run_list",
            "list_artifacts", "delete_artifact", "cancel_run", "recent_closed", "gh", "pr_for_branch", "open_pr", "run_tokenless",
            "edit_issue_body", "pin_issue"]
-PROVIDER_PATCHED = ["probe_limit", "model_unavailable"]       # the session provider's own check of a limit, on the network
 GH_HANDLED = {("run", "download"), ("release", "create"), ("release", "upload"), ("release", "download")}
 
 
@@ -140,11 +139,13 @@ class FakeHub:
         # what the next tokenless job does wrong instead: "no-artifact" (never ran), "no-stdout" (its command never started),
         # "timeout" (no exit code), "failed"
         self.tokenless_fault = None
+        self.check_fault = None             # the same for the policy check's runs (`policy_check.PURPOSE`, a script shaper's)
+        self.policy_checks = []             # the purposes of the policy check's Tokenless runs: not among the commands under test
         self.dispatch_refused = False       # GitHub refuses every dispatch (after the engine's retries)
         self.checked = []                   # the purposes of the bundles "Check the results" ran (and left a result of), in order
         self.decided = []                   # the same for "Decide whether the Policymaker runs"
-        self.gone_models = set()            # model ids the provider does not know (the start-of-session check)
-        self.limit = (True, None)           # the engine's own probe of a usage limit: (limited, reset)
+        self.decided_checks = []            # the policy check's bundles that job ran (kept out of `decided`)
+        self.limit = (True, None)           # what "Check the usage limit" finds: (limited, reset)
 
     def ts(self):
         self.tick += 1
@@ -263,9 +264,13 @@ class FakeHub:
 
     def run_tokenless(self, bundle, timeout_minutes, purpose="command", poll=15):
         """The tokenless job: runs the bundle's `run.sh` in a clean environment and returns the output directory."""
-        self.tokenless.append(sorted(os.listdir(bundle)))
-        self.tokenless_purposes.append(purpose)
-        fault, self.tokenless_fault = self.tokenless_fault, None
+        if purpose.startswith("policy check:"):     # the check at a start or a merge: its own fault, not a command under test
+            self.policy_checks.append(purpose)
+            fault, self.check_fault = self.check_fault, None
+        else:
+            self.tokenless.append(sorted(os.listdir(bundle)))
+            self.tokenless_purposes.append(purpose)
+            fault, self.tokenless_fault = self.tokenless_fault, None
         if fault == "no-artifact":
             return None
         out = tempfile.mkdtemp(prefix="tokenless-out-")
@@ -278,12 +283,6 @@ class FakeHub:
                 fh.write(text)
         return out
 
-    def probe_limit(self):
-        return self.limit
-
-    def model_unavailable(self, model):
-        return model in self.gone_models
-
     def gh(self, *args, inp=None, check=True):
         """The `gh` calls the tests rely on (only recorded). Any other call, `api` ones included, fails: a helper built on
         it would otherwise pass against an empty answer and nothing would show its effect missing."""
@@ -295,18 +294,13 @@ class FakeHub:
     # -- helpers for tests
     def install(self):
         self.saved = {k: getattr(common, k) for k in PATCHED}
-        self.saved_provider = {k: getattr(claude_provider, k) for k in PROVIDER_PATCHED}
         for k in PATCHED:
             setattr(common, k, getattr(self, k))
-        for k in PROVIDER_PATCHED:
-            setattr(claude_provider, k, getattr(self, k))
         common.REPO = "o/r"
 
     def uninstall(self):
         for k, v in self.saved.items():
             setattr(common, k, v)
-        for k, v in self.saved_provider.items():
-            setattr(claude_provider, k, v)
 
     def answer(self, n, yes):
         """The owner closes an issue: completed = yes, not planned = no."""
@@ -364,6 +358,7 @@ class World:
         self.check_jobs = True              # False: a run without the two check jobs (every check goes to a Tokenless run)
         self.start_jobs = "run"             # "lost": the jobs of "Iteration start" never run; None: a run without them (it starts at once)
         self.started = None                 # (outputs of the job before, of "Decide whether the Policymaker runs") of the last start
+        self.limit_job = self.hub_limit     # "Check the usage limit": the RUNNER_TEMP of the session -> its outputs (limited, reset)
         self.origin = os.path.join(self.tmp, "origin.git")
         self.loop = os.path.join(self.tmp, "loop")
         sh(self.tmp, "git", "init", "-q", "--bare", "-b", "main", self.origin)
@@ -491,6 +486,7 @@ class World:
             "modelUsage": {"m1": {"inputTokens": 100, "outputTokens": 50, "cacheReadInputTokens": 10, "cacheCreationInputTokens": 5}}}))
         os.environ["RUNNER_TEMP"] = rt
         os.environ["PROVIDER"], os.environ["MODEL"], os.environ["EFFORT"] = "claude", "m1", "high"
+        os.environ["CREDENTIAL"] = "200"   # what the session job's credential check said
         self.hub.finish_runs()
         common.LAUNCHED.clear()            # every epilogue is a fresh process
         if self.before_finalize:
@@ -506,6 +502,10 @@ class World:
         os.makedirs(baseline)
         shutil.move(os.path.join(rt, "trusted", "executor-baseline.json"), baseline)
         results = self.check(n, artifact, baseline, rt)
+        # "Check the usage limit" runs on a machine of its own, after an agent that ended with an error
+        ended = (common.safe_read(rt, "agent-exit") or "").strip()
+        limited, reset = self.limit_job(rt) if ended not in ("", "0") else ("", "")
+        os.environ.update(LIMITED=limited, LIMIT_RESET=reset)
         if self.after_checks:
             self.after_checks()
         fresh = os.path.join(rt, "epilogue")
@@ -517,6 +517,10 @@ class World:
                 session_finalize.epilogue(n, artifact, baseline, artifact_pin.digest(baseline), staged.results)
             finally:
                 check_results.RESULTS.clear()           # the next epilogue is another process
+
+    def hub_limit(self, rt):
+        limited, reset = self.hub.limit
+        return "true" if limited else "false", common.iso(reset) if reset else ""
 
     def watch(self):
         """A watchdog run: "Check the loop", then the jobs of "Iteration start" when it found a start due."""
@@ -569,7 +573,8 @@ class World:
                 got, plan = {}, []
             self.started = (planned, got)
             ran = json.loads(got.get("results") or "{}")
-            self.hub.decided.extend(x["purpose"] for x in plan if x["digest"] in ran)
+            self.hub.decided.extend(x["purpose"] for x in plan if x["digest"] in ran and not x["purpose"].startswith("policy check:"))
+            self.hub.decided_checks.extend(x["purpose"] for x in plan if x["digest"] in ran and x["purpose"].startswith("policy check:"))
             results = got.get("results", "")
         if self.start_jobs == "lost":
             return

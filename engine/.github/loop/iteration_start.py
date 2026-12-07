@@ -2,8 +2,8 @@
 
 - `prepare` (GitHub token; at the end of "Take in results" and of "Check the loop", when `START_PLAN` says the jobs that
   start an iteration follow): when an iteration is due to start, or the goal gate after one closed, it walks the code the
-  start walks under `check_results.planning`: `policy/policymaker-trigger.py` on the engine's facts and the goal gate's
-  command are recorded, not run. `check_results.ship` packs them, pinned by digest. Job outputs: `start`, and `count`,
+  start walks under `check_results.planning`: the policy check's scripts (`policy_hold.plan`), `policy/policymaker-trigger.py`
+  on the engine's facts and the goal gate's command are recorded, not run. `check_results.ship` packs them, pinned by digest. Job outputs: `start`, and `count`,
   `minutes`, `digest` of the bundle.
 - "Decide whether the Policymaker runs" (`permissions: {}`, no secret, no checkout): `check_results.run` runs them; what
   they printed goes only to its job output `results`.
@@ -23,6 +23,7 @@ import common as c
 import iteration as it
 import merge
 import owner_requests as requests
+import policy_hold
 import session_reports
 import session_startup
 
@@ -94,6 +95,7 @@ def prepare():
     with check_results.planning(os.path.join(root, "bundles")) as plan:
         try:
             if n is not None:
+                policy_hold.plan()                  # the check goes first at the start too (a lost start skips it: unused then)
                 policymaker_due(n)
             if goal is not None:
                 check_goal(goal)
@@ -148,6 +150,8 @@ def start_iteration():
     if it.failed_streak() >= 3:
         c.open_outage("three iterations in a row failed", "The last three iterations ended `failed` (infrastructure or an invalid task graph).",
                       "Read the iteration records in `iterations/`, fix the cause, close this issue.")
+        return None
+    if not policy_hold.start_ok():
         return None
     n = it.next_number()
     label = c.ITER + str(n)
@@ -223,10 +227,17 @@ def policymaker_due(n):
         "audit_changed": bool(audit and audit != state.get("audit_rev")),
         "new_outboxes": [x for x in session_reports.outboxes() if x["issue"] not in seen],
         "startup_pending": bool(session_startup.pending())})
+    reason = trigger_reason(out)
+    return (reason, None) if reason else (None, "no trigger is due")
+
+
+def trigger_reason(out):
+    """The reason in what `policy/policymaker-trigger.py` printed (`out`, None: no script), None when no trigger is due.
+    Anything else raises PolicyScriptError; the policy check (`policy_check`) applies the same rule."""
     reason = (out or {}).get("reason")
     if reason is not None and not (isinstance(reason, str) and 0 < len(reason) <= 200):
         raise it.PolicyScriptError("policy/policymaker-trigger.py: `reason` must be null or a string of 1 to 200 characters")
-    return (reason, None) if reason else (None, "no trigger is due")
+    return reason
 
 
 def start_policymaker(n, why):

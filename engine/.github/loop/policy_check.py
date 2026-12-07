@@ -20,6 +20,7 @@ import common as c
 import iteration as it
 import iteration_start as start
 import managed_resources as resources
+import model_alias
 import session_context
 import session_inputs
 import session_startup
@@ -141,6 +142,18 @@ def script_outputs(cwd, activation):
     return [] if check_results.planned() else list(dict.fromkeys(found))      # a script shaper's graph meets graph-rules again
 
 
+def model_aliases(cwd, activation):
+    """Every model alias a role names that is no provider + model pair of a provider this loop has: the profile of each
+    agent role of `cwd` (`default` when it names none) and the Policymaker's session. The same test as at a session's
+    start, so what the merge accepts starts."""
+    own = c.load_yaml(os.path.join(cwd, resources.PARAMS))
+    params = c.merged(c.PARAMS, own)
+    models = own["models"] if isinstance(own.get("models"), dict) else {}      # the policy's aliases replace the engine's
+    named = [("policymaker_session.model", params["policymaker_session"].get("model") or "default")]
+    named += [("role `%s`" % role, p.get("model") or "default") for role, p in resources.role_profiles(cwd).items() if p.get("agent") is not False]
+    return ["%s: %s" % (where, r) for where, alias in named for r in [model_alias.refusal(alias, models)] if r]
+
+
 @contextlib.contextmanager
 def inside(cwd):
     """Run in the tree `cwd`: the engine reads its params, profiles and policy scripts from there."""
@@ -245,7 +258,7 @@ def shaper_output(staged):
     return ["script shaper `%s`: `.session/tasks.json`: %s" % (role, e) for e in it.validate_tasks(doc)]
 
 
-RULES = [unknown_params, shaper, layer_rules, script_outputs]
+RULES = [unknown_params, shaper, layer_rules, script_outputs, model_aliases]
 NEEDS_GITHUB = (layer_rules, script_outputs)       # rules that run a policy script in the tokenless job: not where there is no running loop
 REPAIRS = {unknown_params: remove_unknown_params}       # rule -> repair(cwd) -> fixes, each {"file", "field", "value", "reason"}
 

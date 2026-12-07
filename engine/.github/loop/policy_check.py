@@ -24,6 +24,7 @@ import model_alias
 import provider_models
 import session_context
 import session_inputs
+import session_provider
 import session_startup
 
 PURPOSE = "policy check: policy script"      # what the check's runs are named: the owner tells them from an iteration's
@@ -103,6 +104,185 @@ def remove_field(lines, keys):
             break
         del lines[found:stop]
         removed += stop - found
+    return True
+
+
+def pair(model, provider="claude"):
+    return "{provider: %s, model: %s}" % (provider, model)
+
+
+def block(lines, key):
+    """(header, stop) of the top-level block-style `key:` in `lines`: its line and the line after its last field.
+    None when there is no such block (missing, or written inline)."""
+    header = next((i for i, l in enumerate(lines) if re.match(r"%s:\s*(#.*)?$" % re.escape(key), l)), None)
+    if header is None:
+        return None
+    stop = header + 1
+    while stop < len(lines) and (not lines[stop].strip() or lines[stop].startswith(" ")):
+        stop += 1
+    while lines[stop - 1].strip() == "" and stop > header + 1:
+        stop -= 1
+    return header, stop
+
+
+def rewrite_value(lines, key, field, old, new):
+    """In the block `key`, replace the plain scalar `old` of `field` by `new`; the indentation and comment stay."""
+    span = block(lines, key)
+    for i in range(*(span or (0, 0))):
+        text = lines[i].rstrip("\r\n")
+        m = re.match(r"( +%s: *)(['\"]?)%s\2( *(#.*)?)$" % (re.escape(field), re.escape(old)), text)
+        if m:
+            lines[i] = m.group(1) + new + m.group(3) + lines[i][len(text):]
+            return True
+    return False
+
+
+def add_field(lines, key, field, value):
+    """Add `field: value` as the last field of the block `key`, or at the end of the file in a new block `key`.
+    False: `key` is there but not as a block."""
+    span = block(lines, key)
+    if span is None:
+        if any(l.startswith(key + ":") for l in lines):
+            return False
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines += ["%s:\n" % key, "  %s: %s\n" % (field, value)]
+        return True
+    first = next((l for l in lines[span[0] + 1:span[1]] if l.strip()), "  ")
+    lines.insert(span[1], "%s%s: %s\n" % (" " * (len(first) - len(first.lstrip(" "))), field, value))
+    return True
+
+
+LEGACY_POLICYMAKER = ("the engine does not read it: the Policymaker sets its own model in `policymaker_session.model` of %s, "
+                      "its other limits only the job's" % resources.PARAMS)
+ROUTED = "the routed mode of a loop's fork is not the engine's: a session runs on its provider's own CLI (decision #406)"
+
+
+def drop_legacy_engine_yml(cwd):
+    """`policymaker.model`, `policymaker_session_ceilings` and the routed fork's `provider_pool` and `context_ceilings` are
+    not read from `engine.yml`: remove them, the rest of the file untouched. Returns the fixes and the Policymaker's model
+    the file named (None: none)."""
+    path = os.path.join(cwd, "engine.yml")
+    data = c.load_yaml(path)
+    gone = [(f, v, why) for f, v, why in (("policymaker.model", (data.get("policymaker") or {}).get("model"), LEGACY_POLICYMAKER),
+                                          ("policymaker_session_ceilings", data.get("policymaker_session_ceilings"), LEGACY_POLICYMAKER),
+                                          ("provider_pool", data.get("provider_pool"), ROUTED),
+                                          ("context_ceilings", data.get("context_ceilings"), ROUTED))
+            if v is not None]
+    if not gone:
+        return [], None
+    with open(path, encoding="utf-8", newline="") as fh:
+        lines = fh.read().splitlines(keepends=True)
+    fixes = [{"file": "engine.yml", "field": f, "value": v, "reason": why} for f, v, why in gone if remove_field(lines, f.split("."))]
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("".join(lines))
+    model = (data.get("policymaker") or {}).get("model")
+    return fixes, model if isinstance(model, str) and model else None
+
+
+def migrate_models(cwd):
+    """The repair of `model_aliases` for a loop from before an alias was a provider + model pair. Every model stays what
+    it was; only where it is set changes. A bare-model alias becomes a `claude` pair. A model id in
+    `policymaker_session.model` becomes the alias of that model (a new alias, named like the id, when none has it); so does
+    the Policymaker's model of the old `engine.yml` when the policy names none, and `engine.yml` loses it and the owner
+    ceilings. The routed fork's `routing.tasks` moves before the Policymaker's model (`migrate_routing`). What cannot be edited line by line (an inline `models: {..}`) stays, and the rule keeps refusing it."""
+    fixes, legacy = drop_legacy_engine_yml(cwd)
+    path = os.path.join(cwd, resources.PARAMS)
+    data = c.load_yaml(path)
+    with open(path, encoding="utf-8", newline="") as fh:
+        lines = fh.read().splitlines(keepends=True)
+    models = data["models"] if isinstance(data.get("models"), dict) else None
+    for alias, model in list((models or {}).items()):
+        if isinstance(model, str) and model and rewrite_value(lines, "models", str(alias), model, pair(model)):
+            models[alias] = {"provider": "claude", "model": model}
+            fixes.append({"file": resources.PARAMS, "field": "models.%s" % alias, "value": model,
+                          "reason": "a model alias is a provider + model pair: `%s`" % pair(model)})
+    session = data.get("policymaker_session") if isinstance(data.get("policymaker_session"), dict) else {}
+    named = session.get("model") if isinstance(session.get("model"), str) and session.get("model") else None
+    routing = data.get("routing") if isinstance(data.get("routing"), dict) else {}
+    if isinstance(routing.get("tasks"), dict):
+        models, named = migrate_routing(cwd, lines, routing["tasks"], models, named, fixes)
+    model = named or legacy
+    known = models if models is not None else c.PARAMS["models"]
+    if model and model not in known:                                # a model id, not yet an alias
+        models, alias = alias_of(lines, models, {"provider": "claude", "model": model}, "the Policymaker's model", fixes)
+        if alias and (named or alias != c.PARAMS["policymaker_session"]["model"]):
+            done = rewrite_value(lines, "policymaker_session", "model", named, alias) if named else add_field(lines, "policymaker_session", "model", alias)
+            if done:
+                fixes.append({"file": resources.PARAMS, "field": "policymaker_session.model", "value": model,
+                              "reason": "the Policymaker names a model alias: `%s`" % alias})
+    if any(f["file"] == resources.PARAMS for f in fixes):
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write("".join(lines))
+    return fixes
+
+
+def alias_of(lines, models, entry, whose, fixes):
+    """(models, the alias of the provider + model pair `entry` under `models`), adding one named like the model when none
+    has it; the alias None when it cannot be added. `models` None: the engine's, which the policy's own then replace."""
+    known = models if models is not None else c.PARAMS["models"]
+    alias = next((k for k, v in known.items() if isinstance(v, dict) and (v.get("provider"), v.get("model")) == (entry["provider"], entry["model"])), None)
+    if alias is not None:
+        return models, alias
+    if models is None:
+        for k, v in c.PARAMS["models"].items():
+            add_field(lines, "models", k, pair(v["model"], v["provider"]))
+        models = {k: dict(v) for k, v in c.PARAMS["models"].items()}
+    if not add_field(lines, "models", entry["model"], pair(entry["model"], entry["provider"])):
+        return models, None
+    models[entry["model"]] = dict(entry)
+    fixes.append({"file": resources.PARAMS, "field": "models.%s" % entry["model"], "value": pair(entry["model"], entry["provider"]),
+                  "reason": "an alias for %s `%s`" % (whose, entry["model"])})
+    return models, entry["model"]
+
+
+def migrate_routing(cwd, lines, tasks, models, named, fixes):
+    """The routed fork's `routing.tasks` (decision #406) in the shape of the engine: each class's first candidate of a
+    provider this loop has becomes a model alias, which the roles of that class name in their profiles (a role of the
+    catalog without a class of its own is in `default`) and the Policymaker in `policymaker_session.model`; the class leaves the params. The
+    other candidates are dropped, each named in the class's fix: a session runs on one provider to its end, and only the
+    owner adds a provider. A class with no such candidate leaves its roles as they are. Returns (models, named)."""
+    roles = {role: p for role, p in resources.role_profiles(cwd).items() if p.get("agent") is not False}
+    for cls, candidates in tasks.items():
+        candidates = [x for x in candidates if isinstance(x, dict)] if isinstance(candidates, list) else []
+        first = next((x for x in candidates if x.get("provider") in session_provider.PROVIDERS and isinstance(x.get("model"), str)), None)
+        alias = None
+        if first:
+            models, alias = alias_of(lines, models, {"provider": first["provider"], "model": first["model"]}, "routing class `%s`" % cls, fixes)
+        members = ["policymaker"] if cls == "policymaker" else [r for r in roles if r == cls or (cls == "default" and r not in tasks)]
+        moved = []
+        for role in members if alias else ():
+            if role == "policymaker":
+                done = (rewrite_value(lines, "policymaker_session", "model", named, alias) if named
+                        else alias == c.PARAMS["policymaker_session"]["model"] or add_field(lines, "policymaker_session", "model", alias))
+                named = alias if done else named
+            else:
+                done = name_alias(cwd, role, roles[role], alias, fixes)
+            moved += [role] if done else []
+        where = ("alias `%s` (%s), named by %s" % (alias, pair(first["model"], first["provider"]), ", ".join(moved) or
+                                                     "no role (a task's `route:%s` label is `model:%s` now)" % (cls, alias))
+                 if alias else "no candidate of a provider this loop has: its roles keep their model")
+        dropped = ", ".join("%s %s" % (x.get("provider"), x.get("model")) for x in candidates if x is not first)
+        fixes.append({"file": resources.PARAMS, "field": "routing.tasks.%s" % cls, "value": candidates,
+                      "reason": "%s; dropped candidates: %s" % (where, dropped or "none")})
+    remove_field(lines, ["routing", "tasks"])
+    return models, named
+
+
+def name_alias(cwd, role, profile, alias, fixes):
+    """Make the profile of `role` name the model alias `alias` (no line when it is `default` and the profile names none)."""
+    old = profile.get("model")
+    if (old or "default") == alias:
+        return True
+    path = os.path.join(cwd, profile["layer"], "profiles.yml")
+    with open(path, encoding="utf-8", newline="") as fh:
+        lines = fh.read().splitlines(keepends=True)
+    if not (rewrite_value(lines, role, "model", old, alias) if isinstance(old, str) else add_field(lines, role, "model", alias)):
+        return False
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("".join(lines))
+    fixes.append({"file": "%s/profiles.yml" % profile["layer"], "field": "%s.model" % role, "value": old,
+                  "reason": "the role names the model alias `%s`" % alias})
     return True
 
 
@@ -278,7 +458,9 @@ def shaper_output(staged):
 
 RULES = [unknown_params, shaper, layer_rules, script_outputs, model_aliases, available_models]
 NEEDS_GITHUB = (layer_rules, script_outputs)       # rules that run a policy script in the tokenless job: not where there is no running loop
-REPAIRS = {unknown_params: remove_unknown_params}       # rule -> repair(cwd) -> fixes, each {"file", "field", "value", "reason"}
+# rule -> repair(cwd) -> fixes, each {"file", "field", "value", "reason"}; they run in this order: the models first, which
+# move the routed fork's `routing` before the unknown fields go
+REPAIRS = {model_aliases: migrate_models, unknown_params: remove_unknown_params}
 
 
 def reasons(cwd=".", activation=False, skip=()):
@@ -291,7 +473,7 @@ def reasons(cwd=".", activation=False, skip=()):
 def fix(cwd=".", activation=False, skip=()):
     """Run the repair of every rule that has one, then the check: (the fixes made, the reasons still refusing). The
     files of `cwd` change only here."""
-    fixes = [fx for rule in RULES if rule in REPAIRS for fx in REPAIRS[rule](cwd)]
+    fixes = [fx for repair in REPAIRS.values() for fx in repair(cwd)]
     return fixes, reasons(cwd, activation, skip)
 
 

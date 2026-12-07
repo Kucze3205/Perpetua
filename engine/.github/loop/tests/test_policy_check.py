@@ -129,6 +129,103 @@ class FixTest(PolicyCheckCase):
         self.assertEqual((calls, fixes, reasons), ([self.w.loop], [{"field": "x"}], ["boom"]))
 
 
+class ModelMigrationTest(PolicyCheckCase):
+    """A loop on the older shape (an alias is a bare model, the Policymaker names a model id) after the update: the same models."""
+    OLD = ("shaper: orchestrator\n"
+           "policymaker_session:\n"
+           "  model: claude-opus-5-5   # the Policymaker\n"
+           "  effort: high\n"
+           "models:\n"
+           "  # the aliases\n"
+           "  default: claude-sonnet-5-5\n"
+           "  opus: \"claude-opus-5-5\"   # strong\n"
+           "  fast: claude-haiku-5-5\n"
+           "efforts: [low, medium, high]\n")
+
+    def read(self, path):
+        with open(os.path.join(self.w.loop, path), encoding="utf-8") as fh:
+            return fh.read()
+
+    def migrate(self, params, engine_yml=None):
+        self.w.write(self.w.loop, "policy/params.yml", params)
+        if engine_yml is not None:
+            self.w.write(self.w.loop, "engine.yml", engine_yml)
+        return policy_check.fix(self.w.loop)
+
+    def test_a_bare_model_alias_becomes_a_claude_pair_and_the_policymaker_names_the_alias_of_its_model(self):
+        fixes, reasons = self.migrate(self.OLD)
+        self.assertEqual(reasons, [])
+        self.assertEqual(self.read("policy/params.yml"), self.OLD
+                         .replace("claude-opus-5-5   # the Policymaker", "opus   # the Policymaker")
+                         .replace("default: claude-sonnet-5-5", "default: {provider: claude, model: claude-sonnet-5-5}")
+                         .replace('opus: "claude-opus-5-5"', "opus: {provider: claude, model: claude-opus-5-5}")
+                         .replace("fast: claude-haiku-5-5", "fast: {provider: claude, model: claude-haiku-5-5}"))
+        self.assertEqual([f["field"] for f in fixes], ["models.default", "models.opus", "models.fast", "policymaker_session.model"])
+        self.assertEqual(fixes[3]["value"], "claude-opus-5-5")
+        self.assertEqual(fixes[3]["file"], "policy/params.yml")
+        self.assertEqual(self.migrate(self.read("policy/params.yml"))[0], [])        # nothing more to do
+
+    def test_a_policymaker_model_no_alias_has_gets_a_new_alias(self):
+        params = self.OLD.replace("model: claude-opus-5-5   #", "model: claude-fable-5-2   #")
+        fixes, reasons = self.migrate(params)
+        self.assertEqual(reasons, [])
+        text = self.read("policy/params.yml")
+        self.assertIn("  model: claude-fable-5-2   # the Policymaker\n", text)
+        self.assertIn("  claude-fable-5-2: {provider: claude, model: claude-fable-5-2}\n", text)
+        self.assertEqual(text.count("claude-fable-5-2"), 3)
+        self.assertEqual(self.resolved(), "claude-fable-5-2")
+
+    def inside_loop(self, read):
+        here = os.getcwd()
+        os.chdir(self.w.loop)
+        try:
+            return read()
+        finally:
+            os.chdir(here)
+
+    def resolved(self):
+        import model_alias
+        return self.inside_loop(lambda: model_alias.resolve(c.params()["policymaker_session"]["model"])["model"])
+
+    def test_the_model_of_every_alias_and_of_the_policymaker_stays_the_same(self):
+        self.migrate(self.OLD)
+        models = self.inside_loop(lambda: c.params()["models"])
+        self.assertEqual({k: v["model"] for k, v in models.items()},
+                         {"default": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fast": "claude-haiku-5-5"})
+        self.assertEqual(self.resolved(), "claude-opus-5-5")
+
+    def test_the_engine_yml_loses_the_policymakers_model_and_ceilings_and_the_fixes_list_them(self):
+        engine_yml = ("# owner\nprotected: [a]\npolicymaker:\n  model: claude-opus-5-5\n  tools: [Read]\n"
+                      "policymaker_session_ceilings:          # bounds\n  models: [claude-opus-5-5]\n  max_turns: 150\n"
+                      "params:\n  quiet_minutes: null\n")
+        fixes, reasons = self.migrate(self.OLD, engine_yml)
+        self.assertEqual(reasons, [])
+        self.assertEqual(self.read("engine.yml"), "# owner\nprotected: [a]\npolicymaker:\n  tools: [Read]\nparams:\n  quiet_minutes: null\n")
+        gone = [(f["file"], f["field"], f["value"]) for f in fixes if f["file"] == "engine.yml"]
+        self.assertEqual(gone, [("engine.yml", "policymaker.model", "claude-opus-5-5"),
+                                ("engine.yml", "policymaker_session_ceilings", {"models": ["claude-opus-5-5"], "max_turns": 150})])
+
+    def test_a_policymaker_model_set_only_in_the_engine_yml_moves_to_the_params(self):
+        params = "shaper: orchestrator\nmodels:\n  default: claude-sonnet-5-5\n  opus: claude-haiku-5-5\n  strong: claude-opus-5-5\n"
+        fixes, reasons = self.migrate(params, "policymaker:\n  model: claude-opus-5-5\n")
+        self.assertEqual(reasons, [])
+        self.assertEqual(self.read("policy/params.yml"),
+                         "shaper: orchestrator\nmodels:\n  default: {provider: claude, model: claude-sonnet-5-5}\n"
+                         "  opus: {provider: claude, model: claude-haiku-5-5}\n  strong: {provider: claude, model: claude-opus-5-5}\npolicymaker_session:\n  model: strong\n")
+        self.assertEqual(self.resolved(), "claude-opus-5-5")
+
+    def test_the_engines_own_default_policymaker_needs_no_params_change(self):
+        params = "shaper: orchestrator\n"
+        self.migrate(params, "policymaker:\n  model: claude-opus-5-5\n")
+        self.assertEqual(self.read("policy/params.yml"), params)
+        self.assertEqual(self.resolved(), "claude-opus-5-5")
+
+    def test_an_alias_written_in_flow_style_is_left_for_the_owner(self):
+        fixes, reasons = self.migrate("shaper: orchestrator\nmodels: {default: claude-sonnet-5-5, opus: {provider: claude, model: claude-opus-5-5}}\n")
+        self.assertEqual(fixes, [])
+        self.assertIn("model alias `default`", reasons[0])
+
+
 class RulesTest(PolicyCheckCase):
     def test_the_shaper_and_layer_rules_are_part_of_the_check(self):
         self.assertIn("shaper `absent` has no execution profile",

@@ -28,6 +28,18 @@ DEFINITIONS = ("execution/", "policy/", "engine.yml", "goal/")   # a change need
 MARK = "engine-update"      # the engine's rollback of policy/ never goes back past this commit (policy_rollback.MARK)
 
 
+# The routed fork of ConnectWithLabview (decision #406): its own session runtime, tool broker, provider adapters, pool and
+# credentials, which the engine never had. A three-way merge keeps them as the loop's own additions; the update removes
+# them, with every test that imports one of them.
+ROUTED_MODULES = ("role_runtime", "tool_broker", "provider_adapter", "provider_contract", "provider_pool", "provider_rpc",
+                  "cloud_probe", "runtime_entry", "runtime_checkpoint", "runtime_store", "credential_store")
+ROUTED = tuple(".github/loop/%s.py" % m for m in ROUTED_MODULES) + (
+    ".github/loop/cloud-providers.json", ".github/workflows/routed-proof.yml", ".github/workflows/credential-maintenance.yml")
+ROUTED_MARK = ".github/loop/role_runtime.py"      # a loop on the fork has it
+ROUTED_SETTINGS = ("context_ceilings", "LOOP_BROKER_INTEGRATION")     # what the fork reads besides `provider_pool`; the policy
+                                                                    # check, which removes them from engine.yml, names them too
+
+
 def git(*args, env=None, check=True):
     r = subprocess.run(["git", *args], capture_output=True, text=True, env=env)
     if check and r.returncode:
@@ -84,12 +96,29 @@ def merge(engine_dir):
             break
         conflicts.append(line.strip())
     git("read-tree", "-m", "-u", "HEAD", merged)
+    report["routed"] = drop_routed(conflicts)
     changed = git("diff", "--cached", "--name-only", "HEAD").split()
     report.update(status="conflicts" if conflicts else "merged", conflicts=sorted(set(conflicts)),
                   workflows=[p for p in changed if p.startswith(".github/workflows/")],
                   definitions=[p for p in changed if p.startswith(DEFINITIONS)],
                   engine=[p for p in changed if not p.startswith((".github/workflows/",) + DEFINITIONS)])
     return report
+
+
+def drop_routed(conflicts):
+    """Remove the routed fork from the merged tree (staged), when the loop is on it (its `role_runtime.py` is there):
+    {"removed": the fork's files and every test naming one of its modules, "references": the other files under `.github/`
+    that still name one of them or its settings, which the update edits by hand}. Another loop: nothing."""
+    if not git("ls-files", "--", ROUTED_MARK):
+        return {"removed": [], "references": []}
+    words = r"\b(%s)\b" % "|".join(ROUTED_MODULES)
+    tests = git("grep", "-lE", words, "--", ".github/loop/tests/", check=False).split()
+    removed = sorted(p for p in set(git("ls-files", "--", *ROUTED).split()) | set(tests) if p not in conflicts)
+    if removed:
+        git("rm", "-q", "--", *removed)
+    refs = git("grep", "-lE", r"\b(%s)\b" % "|".join(ROUTED_MODULES + ROUTED_SETTINGS), "--", ":(glob).github/**/*.py",
+               ":(glob).github/**/*.yml", ":(glob).github/**/*.sh", ":(exclude).github/loop/policy_check.py", check=False).split()
+    return {"removed": removed, "references": sorted(refs)}
 
 
 def check():

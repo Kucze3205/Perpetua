@@ -152,6 +152,29 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(read(self.loop, "policy/params.yml"), text)
         self.assertEqual(self.run_check()[1]["fixes"], [])
 
+    def test_a_loop_on_the_old_model_shape_keeps_every_model_and_starts_again(self):
+        text = read(self.loop, "policy/params.yml")
+        old = (text.replace("  model: opus ", "  model: claude-opus-5-5 ")
+               .replace("default: {provider: claude, model: claude-sonnet-5-5}", "default: claude-sonnet-5-5")
+               .replace("opus: {provider: claude, model: claude-opus-5-5}", "opus: claude-opus-5-5   # strong")
+               .replace("  fix_rounds: 2 ", "  backoff_hours: [1, 5, 24]\n  fix_rounds: 2 "))
+        self.assertNotEqual(old, text)
+        write(self.loop, "policy/params.yml", old)
+        engine_yml = read(self.loop, "engine.yml")
+        write(self.loop, "engine.yml", engine_yml.replace("policymaker:\n", "policymaker:\n  model: claude-opus-5-5\n")
+              + "policymaker_session_ceilings:\n  models: [claude-opus-5-5, claude-sonnet-5-5]\n  max_turns: 150\n")
+        code, report, _ = self.run_check()
+        self.assertEqual((code, report["status"], report["reasons"]), (0, "passes", []))
+        self.assertEqual(sorted((f["file"], f["field"]) for f in report["fixes"]),
+                         [("engine.yml", "policymaker.model"), ("engine.yml", "policymaker_session_ceilings"),
+                          ("policy/params.yml", "limits.backoff_hours"), ("policy/params.yml", "models.default"),
+                          ("policy/params.yml", "models.opus"), ("policy/params.yml", "policymaker_session.model")])
+        self.assertEqual(report["definitions"], ["engine.yml", "policy/params.yml"])
+        self.assertEqual(read(self.loop, "engine.yml"), engine_yml)
+        self.assertEqual(read(self.loop, "policy/params.yml"), text.replace(
+            "opus: {provider: claude, model: claude-opus-5-5}", "opus: {provider: claude, model: claude-opus-5-5}   # strong"))
+        self.assertEqual(self.run_check()[1]["fixes"], [])
+
     def test_a_clean_policy_passes_with_nothing_to_report(self):
         code, report, _ = self.run_check()
         self.assertEqual((code, report["status"], report["fixes"], report["definitions"]), (0, "passes", [], []))

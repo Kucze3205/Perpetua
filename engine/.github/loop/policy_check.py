@@ -106,6 +106,114 @@ def remove_field(lines, keys):
     return True
 
 
+def pair(model):
+    return "{provider: claude, model: %s}" % model
+
+
+def block(lines, key):
+    """(header, stop) of the top-level block-style `key:` in `lines`: its line and the line after its last field.
+    None when there is no such block (missing, or written inline)."""
+    header = next((i for i, l in enumerate(lines) if re.match(r"%s:\s*(#.*)?$" % re.escape(key), l)), None)
+    if header is None:
+        return None
+    stop = header + 1
+    while stop < len(lines) and (not lines[stop].strip() or lines[stop].startswith(" ")):
+        stop += 1
+    while lines[stop - 1].strip() == "" and stop > header + 1:
+        stop -= 1
+    return header, stop
+
+
+def rewrite_value(lines, key, field, old, new):
+    """In the block `key`, replace the plain scalar `old` of `field` by `new`; the indentation and comment stay."""
+    span = block(lines, key)
+    for i in range(*(span or (0, 0))):
+        text = lines[i].rstrip("\r\n")
+        m = re.match(r"( +%s: *)(['\"]?)%s\2( *(#.*)?)$" % (re.escape(field), re.escape(old)), text)
+        if m:
+            lines[i] = m.group(1) + new + m.group(3) + lines[i][len(text):]
+            return True
+    return False
+
+
+def add_field(lines, key, field, value):
+    """Add `field: value` as the last field of the block `key`, or at the end of the file in a new block `key`.
+    False: `key` is there but not as a block."""
+    span = block(lines, key)
+    if span is None:
+        if any(l.startswith(key + ":") for l in lines):
+            return False
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines += ["%s:\n" % key, "  %s: %s\n" % (field, value)]
+        return True
+    first = next((l for l in lines[span[0] + 1:span[1]] if l.strip()), "  ")
+    lines.insert(span[1], "%s%s: %s\n" % (" " * (len(first) - len(first.lstrip(" "))), field, value))
+    return True
+
+
+def drop_legacy_engine_yml(cwd):
+    """`policymaker.model` and `policymaker_session_ceilings` are not read from `engine.yml` any more: remove them, the
+    rest of the file untouched. Returns the fixes and the Policymaker's model the file named (None: none)."""
+    path = os.path.join(cwd, "engine.yml")
+    data = c.load_yaml(path)
+    gone = [(f, v) for f, v in (("policymaker.model", (data.get("policymaker") or {}).get("model")),
+                                ("policymaker_session_ceilings", data.get("policymaker_session_ceilings")))
+            if v is not None]
+    if not gone:
+        return [], None
+    with open(path, encoding="utf-8", newline="") as fh:
+        lines = fh.read().splitlines(keepends=True)
+    fixes = [{"file": "engine.yml", "field": f, "value": v, "reason": "the engine does not read it: the Policymaker sets its own "
+              "model in `policymaker_session.model` of %s, its other limits only the job's" % resources.PARAMS}
+             for f, v in gone if remove_field(lines, f.split("."))]
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("".join(lines))
+    model = dict(gone).get("policymaker.model")
+    return fixes, model if isinstance(model, str) and model else None
+
+
+def migrate_models(cwd):
+    """The repair of `model_aliases` for a loop from before an alias was a provider + model pair. Every model stays what
+    it was; only where it is set changes. A bare-model alias becomes a `claude` pair. A model id in
+    `policymaker_session.model` becomes the alias of that model (a new alias, named like the id, when none has it); so does
+    the Policymaker's model of the old `engine.yml` when the policy names none, and `engine.yml` loses it and the owner
+    ceilings. What cannot be edited line by line (an inline `models: {..}`) stays, and the rule keeps refusing it."""
+    fixes, legacy = drop_legacy_engine_yml(cwd)
+    path = os.path.join(cwd, resources.PARAMS)
+    data = c.load_yaml(path)
+    with open(path, encoding="utf-8", newline="") as fh:
+        lines = fh.read().splitlines(keepends=True)
+    models = data["models"] if isinstance(data.get("models"), dict) else None
+    for alias, model in list((models or {}).items()):
+        if isinstance(model, str) and model and rewrite_value(lines, "models", str(alias), model, pair(model)):
+            models[alias] = {"provider": "claude", "model": model}
+            fixes.append({"file": resources.PARAMS, "field": "models.%s" % alias, "value": model,
+                          "reason": "a model alias is a provider + model pair: `%s`" % pair(model)})
+    session = data.get("policymaker_session") if isinstance(data.get("policymaker_session"), dict) else {}
+    named = session.get("model") if isinstance(session.get("model"), str) and session.get("model") else None
+    model = named or legacy
+    known = models if models is not None else c.PARAMS["models"]
+    if model and model not in known:                                # a model id, not yet an alias
+        alias = next((k for k, v in known.items() if isinstance(v, dict) and v.get("provider") == "claude" and v.get("model") == model), None)
+        if alias is None and models is None:                        # the policy's own aliases replace the engine's: keep them
+            for k, v in c.PARAMS["models"].items():
+                add_field(lines, "models", k, pair(v["model"]))
+        if alias is None and add_field(lines, "models", model, pair(model)):
+            alias = model
+            fixes.append({"file": resources.PARAMS, "field": "models.%s" % model, "value": pair(model),
+                          "reason": "an alias for the Policymaker's model `%s`" % model})
+        if alias and (named or alias != c.PARAMS["policymaker_session"]["model"]):
+            done = rewrite_value(lines, "policymaker_session", "model", named, alias) if named else add_field(lines, "policymaker_session", "model", alias)
+            if done:
+                fixes.append({"file": resources.PARAMS, "field": "policymaker_session.model", "value": model,
+                              "reason": "the Policymaker names a model alias: `%s`" % alias})
+    if any(f["file"] == resources.PARAMS for f in fixes):
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write("".join(lines))
+    return fixes
+
+
 def shaper(cwd, activation):
     """Why the shaper in `cwd` cannot write a task graph: unset, without an execution profile, skill or command."""
     return [e for e in [resources.shaper_error(cwd)] if e]
@@ -278,7 +386,7 @@ def shaper_output(staged):
 
 RULES = [unknown_params, shaper, layer_rules, script_outputs, model_aliases, available_models]
 NEEDS_GITHUB = (layer_rules, script_outputs)       # rules that run a policy script in the tokenless job: not where there is no running loop
-REPAIRS = {unknown_params: remove_unknown_params}       # rule -> repair(cwd) -> fixes, each {"file", "field", "value", "reason"}
+REPAIRS = {unknown_params: remove_unknown_params, model_aliases: migrate_models}       # rule -> repair(cwd) -> fixes, each {"file", "field", "value", "reason"}
 
 
 def reasons(cwd=".", activation=False, skip=()):

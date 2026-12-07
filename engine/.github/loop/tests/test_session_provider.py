@@ -9,7 +9,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import io
 import unittest
+import urllib.error
+from unittest import mock
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -74,6 +77,28 @@ def windows(five, seven=None, status="allowed"):
     if seven is not None:
         w["seven_day"] = {"utilization": seven, "resetsAt": 1794942000}
     return {"type": "rate_limit_event", "rate_limit_info": {"status": status, "unifiedWindows": w}}
+
+
+class ModelUnavailableTest(unittest.TestCase):
+    """#463: a model id the provider does not know (HTTP 404) is told from a usage limit (HTTP 429)."""
+    def answer(self, code, token="t"):
+        err = urllib.error.HTTPError("u", code, "m", {}, io.BytesIO(b"{}")) if code else OSError("down")
+        with mock.patch.dict(os.environ, {claude_provider.CREDENTIAL: token}), \
+                mock.patch.object(claude_provider.urllib.request, "urlopen", side_effect=err if code != 200 else None):
+            return claude_provider.model_unavailable("claude-gone-1")
+
+    def test_an_unknown_model_is_unavailable(self):
+        self.assertTrue(self.answer(404))
+
+    def test_a_limit_a_live_model_or_a_network_failure_is_not(self):
+        for code in (429, 200, 401, 500, 0):
+            self.assertFalse(self.answer(code), code)
+
+    def test_without_a_credential_nothing_is_asked(self):
+        with mock.patch.dict(os.environ, {claude_provider.CREDENTIAL: ""}), \
+                mock.patch.object(claude_provider.urllib.request, "urlopen", side_effect=AssertionError("no call")):
+            self.assertFalse(claude_provider.model_unavailable("claude-gone-1"))
+
 
 
 class LimitSnapshotTest(unittest.TestCase):

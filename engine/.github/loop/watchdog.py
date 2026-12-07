@@ -77,6 +77,15 @@ def dead_credential(n, provider, code):
     raise SystemExit("outage: " + title)
 
 
+def model_unavailable(n, alias, provider, model):
+    """The provider told, before the agent of session n started, that it no longer has the session's model. Not an agent error:
+    the task ends `blocked` (never `crashed`: outside the crash series, no resume) and no other model runs it. The reason is in
+    its report, where the Policymaker reads the loop's state and corrects the alias."""
+    why = "The session did not start: model unavailable (alias `%s`, provider `%s`, model `%s`)." % (alias, provider, model)
+    closing.close_out(n, c.issue(n), "blocked", {"cause": "start:model-unavailable"}, why)
+    reconcile()
+
+
 def reconcile():
     """End of every session: a loop with no commitments moves on at once, not at the next cron (it lags by hours)."""
     if c.guard_ok() and not c.outage_open():

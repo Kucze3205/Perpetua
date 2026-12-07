@@ -11,6 +11,7 @@ SECRETS = (CREDENTIAL,)
 SCRIPT = "example_provider.sh"
 FILES = ("stream_filter.py",)          # it shows its timeline with the engine's filter: it speaks Claude's stream shape
 RESULT = "provider-result.json"
+DEFAULT_MODEL = "example-model-2"
 
 
 def tool_version():

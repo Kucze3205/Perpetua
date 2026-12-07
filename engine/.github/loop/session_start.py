@@ -41,6 +41,11 @@ def secret_pool():
     return sorted(k for k in (step.get("env") or {}) if k not in session_provider.secrets())
 
 
+def alias_of(i, role, p):
+    # the Policymaker's alias is only the one in its session profile; a task's label goes before its role's profile
+    return (p.get("model") if role == "policymaker" else c.label_value(c.label_names(i), "model:") or p.get("model")) or "default"
+
+
 def session_options(i, role, p):
     """Execution parameters shared by prep and the startup recheck. ValueError: the session's model alias names no
     provider + model pair this loop has (`model_alias`)."""
@@ -48,9 +53,7 @@ def session_options(i, role, p):
     ceil = c.params()["ceilings"]
     lim = json.loads(c.marker(i["body"], "limits") or "{}")
     agent = p.get("agent") is not False
-    # the Policymaker's alias is only the one in its session profile; a task's label goes before its role's profile
-    alias = (p.get("model") if role == "policymaker" else c.label_value(labels, "model:") or p.get("model")) or "default"
-    chosen = model_alias.resolve(alias) if agent else {"provider": "", "model": ""}
+    chosen = model_alias.resolve(alias_of(i, role, p)) if agent else {"provider": "", "model": ""}
     effort = p["effort"] if role == "policymaker" else c.label_value(labels, "effort:") or p.get("effort") or "medium"
     cfg = c.cfg()
     gate_min = int(cfg["gate"].get("timeout_minutes") or 0) if cfg["gate"]["kind"] == "script" else 0
@@ -117,7 +120,8 @@ def resolve(n):
     c.edit_labels(n, remove=["blocked:rate-limit"])
     agent = options["kind"] == "agent"
     provider = session_provider.get(options["provider"])
-    c.set_output(**options, start=start, consented="true" if granted else "false",
+    c.set_output(**options, alias=alias_of(i, role, p) if agent else "", fallback=provider.DEFAULT_MODEL if agent else "",
+                 start=start, consented="true" if granted else "false",
                  tool=provider.TOOL if agent else "", tool_version=provider.tool_version() if agent else "",
                  secrets="|%s|" % "|".join(names) if names else "")
 

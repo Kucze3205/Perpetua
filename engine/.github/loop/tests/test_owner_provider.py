@@ -2,6 +2,7 @@
 provider's CLI and looks, to the owner and the Policymaker, like a Claude session. The provider is the scripted test CLI
 of `example_provider`, added the way the owner adds one: its two halves beside the engine's code, an alias in the policy.
 """
+import json
 import os
 import subprocess
 import unittest
@@ -16,7 +17,7 @@ import session_provider
 import session_record
 import session_start
 
-PARAMS = fakes.POLICY_PARAMS.replace("models:\n", "models:\n  example: {provider: example, model: example-model-1}\n")
+PARAMS = fakes.POLICY_PARAMS.replace("models:\n", "models:\n  example: {provider: example, model: example-model-1}\n  gone: {provider: example, model: example-gone}\n")
 NEVER = '#!/bin/sh\ntouch "$RUNNER_TEMP/claude-called"\nexit 1\n'          # Claude Code must not be called
 
 
@@ -57,7 +58,8 @@ class OwnerProviderCase(sessions.SessionCase):
         log = ""
         if code not in ("401", "403"):
             env.update(WORK=work, KIND=s["kind"], ISSUE=str(n), AGENT_TIMEOUT="1", MODEL=s["model"], EFFORT=s["effort"],
-                       MAX_TURNS=s["max_turns"], TOOLS=s["tools"])
+                       MAX_TURNS=s["max_turns"], TOOLS=s["tools"], ROLE=s["role"], PROVIDER=s["provider"], ALIAS=s["alias"],
+                       FALLBACK_MODEL=s["fallback"])
             r = subprocess.run(["bash", os.path.join(trusted, "agent.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             log = r.stdout
@@ -66,7 +68,8 @@ class OwnerProviderCase(sessions.SessionCase):
             got = subprocess.run(["bash", provider, "limit"], env=env, capture_output=True, text=True).stdout.split()
             return got[0], got[1] if len(got) > 1 else ""
         self.w.limit_job = limit_job
-        os.environ.update(PROVIDER=s["provider"], MODEL=s["model"], EFFORT=s["effort"], CREDENTIAL=code)
+        os.environ.update(PROVIDER=s["provider"], MODEL=s["model"], ALIAS=s["alias"], EFFORT=s["effort"], CREDENTIAL=code,
+                          MODEL_UNAVAILABLE="true" if os.path.exists(os.path.join(rt, "model-unavailable")) else "")      # "Note how the agent ended"
         self.w.epilogue(n, work, rt, staged)
         return s, rt, log
 
@@ -121,6 +124,35 @@ class OwnerProviderTest(OwnerProviderCase):
         f = self.hub.report(n)
         self.assertEqual((f["status"], f["provider"], f["resume_after"]), ("paused", "example", "2030-01-02T03:04:05Z"))
         self.assertIn("blocked:rate-limit", self.hub.issues[n]["_labels"])
+
+    def test_a_model_the_provider_no_longer_has_ends_a_regular_role_without_a_crash_or_a_swap(self):
+        n = self.issue(labels=["model:gone"])
+        self.play(n)
+        rt = os.path.join(self.w.tmp, "rt-%s" % n)
+        self.assertFalse(os.path.exists(os.path.join(rt, "example-prompt")))       # the CLI never ran, on any model
+        f = self.hub.report(n)
+        self.assertEqual((f["status"], f["cause"]), ("blocked", "start:model-unavailable"))      # not `crashed`: no streak, no resume
+        for named in ("`gone`", "`example`", "`example-gone`"):
+            self.assertIn(named, self.hub.prose(n))
+        self.assertEqual(self.hub.issues[n]["state"], "closed")
+
+    def test_the_policymaker_starts_on_the_default_model_and_is_told_which_model_is_gone(self):
+        self.w.push_main({"policy/params.yml": PARAMS + "policymaker_session: {model: gone}\n"}, "the Policymaker's alias is gone")
+        c.sync_main()
+        n = self.hub.create_issue("P", "b", labels=["role:policymaker", "loop:iteration 1"])
+        s = self.settings(n)
+        self.assertEqual((s["provider"], s["model"], s["alias"], s["fallback"]), ("example", "example-gone", "gone", "example-model-2"))
+        s, rt, _ = self.play(n)
+        self.assertTrue(Path(rt, "example-prompt").exists())
+        work = sorted(Path(self.w.tmp).glob("stagework*"))[-1]
+        self.assertEqual(json.loads(Path(work, ".session", "model-unavailable.json").read_text()),
+                         {"alias": "gone", "provider": "example", "model": "example-gone"})
+        self.assertEqual(Path(work, "src", "example.txt").read_text(), "written by the Example CLI on example-model-2\n")
+
+    def test_a_working_model_leaves_no_notice(self):
+        n = self.issue(labels=["model:example"])
+        self.play(n)
+        self.assertFalse(os.path.exists(os.path.join(self.w.tmp, "rt-%s" % n, "model-unavailable")))
 
 
 if __name__ == "__main__":

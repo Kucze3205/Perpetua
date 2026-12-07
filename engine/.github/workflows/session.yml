@@ -54,6 +54,8 @@ jobs:
       role: ${{ steps.settings.outputs.role }}
       provider: ${{ steps.settings.outputs.provider }}
       model: ${{ steps.settings.outputs.model }}
+      alias: ${{ steps.settings.outputs.alias }}
+      fallback: ${{ steps.settings.outputs.fallback }}
       effort: ${{ steps.settings.outputs.effort }}
       tool: ${{ steps.settings.outputs.tool }}
       tool_version: ${{ steps.settings.outputs.tool_version }}
@@ -218,6 +220,7 @@ jobs:
     outputs:
       credential: ${{ steps.credential.outputs.code }}
       exit: ${{ steps.ended.outputs.exit }}
+      unavailable: ${{ steps.ended.outputs.unavailable }}
     env:
       ISSUE: ${{ inputs.issue }}
       KIND: ${{ needs.prep.outputs.kind }}
@@ -226,6 +229,10 @@ jobs:
       TOOLS: ${{ needs.prep.outputs.tools }}
       MAX_TURNS: ${{ needs.prep.outputs.max_turns }}
       AGENT_TIMEOUT: ${{ needs.prep.outputs.agent_timeout }}
+      ROLE: ${{ needs.prep.outputs.role }}
+      PROVIDER: ${{ needs.prep.outputs.provider }}
+      ALIAS: ${{ needs.prep.outputs.alias }}
+      FALLBACK_MODEL: ${{ needs.prep.outputs.fallback }}
       WORK: ${{ github.workspace }}/work
     steps:
       - name: Download the session inputs
@@ -296,7 +303,9 @@ jobs:
       - name: Note how the agent ended
         id: ended
         if: always()
-        run: echo "exit=$(cat "$RUNNER_TEMP/agent-exit" 2>/dev/null)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "exit=$(cat "$RUNNER_TEMP/agent-exit" 2>/dev/null)" >> "$GITHUB_OUTPUT"
+          echo "unavailable=$([ -f "$RUNNER_TEMP/model-unavailable" ] && echo true)" >> "$GITHUB_OUTPUT"
       # Opt-in capture for the E2E test (repo variable E2E_CAPTURE=on, off by default): everything the session saw and
       # left, for later analysis. It holds the session's inputs, so a real loop leaves it off. Only `find` and `stat`
       # look at the agent's checkout: no git command, no hook of the agent's can run here. "Take in results" stores it.
@@ -466,6 +475,7 @@ jobs:
       KIND: ${{ needs.prep.outputs.kind }}
       PROVIDER: ${{ needs.prep.outputs.provider }}
       MODEL: ${{ needs.prep.outputs.model }}
+      ALIAS: ${{ needs.prep.outputs.alias }}
       EFFORT: ${{ needs.prep.outputs.effort }}
       ITERATION: ${{ needs.prep.outputs.iteration }}
       PROFILE_DIGEST: ${{ needs.prep.outputs.profile_digest }}
@@ -506,6 +516,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # the session job's check of the provider's credential, and the engine's own check of a usage limit the session reports
           CREDENTIAL: ${{ needs.session.outputs.credential }}
+          # "true" when the provider told, before the agent started, that it no longer has the session's model
+          MODEL_UNAVAILABLE: ${{ needs.session.outputs.unavailable }}
           LIMITED: ${{ needs.limit.outputs.limited }}
           LIMIT_RESET: ${{ needs.limit.outputs.reset }}
           POLICY_OK: ${{ needs.policy.outputs.ok }}

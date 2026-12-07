@@ -214,7 +214,17 @@ A provider gives the engine:
   much of the provider's 5-hour and 7-day limit was used when it ended, or none measured (the iteration record keeps one
   such snapshot per pass of a session, an explicit `"measured": false` where there was none);
 - its own check of a limit the session claims (`provider.sh limit`, in *Check the usage limit*), which alone parks the
-  loop and sets the clock.
+  loop and sets the clock;
+- optionally, the models it has now (`provider.sh models`, one per line). Only its credential can ask, and that is never
+  in a job with the GitHub token, so the engine asks in the session job's credential check, before any code of the loop
+  or the agent runs there. The agent's start is held to the list: a model outside it is unavailable, as when
+  `provider.sh model` says so (a regular role's task ends `blocked`, `start:model-unavailable`; the Policymaker starts on
+  the provider's default model), and the CLI does not run. The list leaves the job as its outputs, and *Take in results*
+  keeps it with the time of the check in `.github/loop/data/provider-models.json` (`provider_models.py`): every session
+  of the provider refreshes it, and a listing that failed leaves the provider without a list. The policy check refuses an
+  alias a role names whose model is not on its provider's kept list, at the merge of `policy/` and in the Policymaker's
+  session, and the Policymaker sees every provider's list (or `null`) and its time in `.session/loop-state.json`
+  (`provider_models`). A provider without a list gets no such check at the merge; its sessions' start still asks it.
 
 `session_provider.py` lists the exact names. The staged `settings.json`, `mcp.json` and `tools` are in Claude Code's
 format; the Session timeline uses the event shape of `claude --output-format stream-json`.
@@ -227,7 +237,7 @@ Only the owner adds a provider, in the engine zone; the Policymaker only picks o
    interface is in `session_provider.py`; `claude_provider.py` and `claude_provider.sh` are the worked example) and
    add the module to `PROVIDERS` in `session_provider.py`.
 2. Store its credential as a repository secret and wire it in `.github/workflows/session.yml` on the three steps that
-   carry `CLAUDE_CODE_OAUTH_TOKEN` (*Check the <tool> credential*, the session step, *Ask <tool> about its usage limit*),
+   carry `CLAUDE_CODE_OAUTH_TOKEN` (*Check the <tool> credential and its models*, the session step, *Ask <tool> about its usage limit*),
    gated on the provider: `NAME: ${{ needs.prep.outputs.provider == '<name>' && secrets.NAME || '' }}`. It reaches no
    other session and no job that holds the GitHub token. An engine update rewrites `session.yml` and `session_provider.py`:
    wire the secret and add the module to `PROVIDERS` again after one (the provider's own two files stay).

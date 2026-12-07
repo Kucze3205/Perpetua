@@ -15,6 +15,7 @@ import model_alias
 import owner_requests as requests
 import policy_inputs
 import policymaker_session
+import provider_models
 import release_assets
 import session_context
 import session_exports
@@ -207,6 +208,8 @@ def stage(n, work, trusted, bundle):
     sees_state = role == "policymaker" or "loop:shaper" in labels
     full = sees_state and c.marker(i["body"], "exports") is None and "exports" not in metadata
     state = it.stored_state(n, sess, role=role) if sees_state else None
+    if state is not None:       # each provider's models as its last session found them, not as when the snapshot was taken
+        state = dict(state, provider_models=provider_models.lists())
     state_facts = session_context.facts(sess, role, state, full) if os.path.isfile(os.path.join(resources.ROOT, "session-state.py")) else None
     if "loop:shaper" in labels:
         with open(os.path.join(sess, "capabilities.json"), "w", encoding="utf-8") as fh:

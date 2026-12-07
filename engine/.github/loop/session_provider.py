@@ -17,7 +17,9 @@ A provider is a Python module (the engine's half) and a shell script (its half o
   an error (`true RESET`, `true` or `false`; RESET as 2030-01-02T03:04:05Z: only this parks the session, and it sets the
   clock), `SCRIPT model NAME` prints `unavailable` when the provider does not know the model (retired, gone from the
   subscription: for Claude an HTTP 404; a usage limit is not that) and anything else when it does or cannot tell. It
-  runs in the session job where the credential is, before the agent starts (`agent.sh`). `SCRIPT run` runs the whole session (model `$MODEL`, effort `$EFFORT`, `$MAX_TURNS`, `$AGENT_TIMEOUT` minutes,
+  runs in the session job where the credential is, before the agent starts (`agent.sh`). Optionally `SCRIPT models`
+  prints the models it has now, one per line, exit 0 (anything else: it has no list now); it runs in the credential
+  check, and the engine holds the agent's start, the policy check and the Policymaker's view to it (`provider_models`). `SCRIPT run` runs the whole session (model `$MODEL`, effort `$EFFORT`, `$MAX_TURNS`, `$AGENT_TIMEOUT` minutes,
   prompt `$TRUSTED/prompt.md`, engine contract `$TRUSTED/contract.md`, in the task's checkout, where the agent writes
   `.session/report.md`) and exits with the CLI's code. While it runs it shows the Session timeline in the job log and writes
   it to `$RUNNER_TEMP/stream.ndjson` (the `stream` artifact and the Session summary are made from that file, in the event

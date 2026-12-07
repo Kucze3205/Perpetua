@@ -21,6 +21,7 @@ import iteration as it
 import iteration_start as start
 import managed_resources as resources
 import model_alias
+import provider_models
 import session_context
 import session_inputs
 import session_startup
@@ -144,17 +145,29 @@ def script_outputs(cwd, activation):
     return [] if check_results.planned() else list(dict.fromkeys(found))      # a script shaper's graph meets graph-rules again
 
 
-def model_aliases(cwd, activation):
-    """Every model alias a role names that is no provider + model pair of a provider this loop has: the profile of each
-    agent role of `cwd` (`default` when it names none) and the Policymaker's session. The same test as at a session's
-    start, so what the merge accepts starts."""
+def named_aliases(cwd):
+    """(where, alias, the policy's aliases) for every role of `cwd` that names a model alias: the profile of each agent role
+    (`default` when it names none) and the Policymaker's session."""
     own = c.load_yaml(os.path.join(cwd, resources.PARAMS))
     params = c.merged(c.PARAMS, own)
     models = own["models"] if isinstance(own.get("models"), dict) else params["models"]     # as `common.params`: the policy's
                                                                                             # aliases replace the engine's
     named = [("policymaker_session.model", params["policymaker_session"].get("model") or "default")]
     named += [("role `%s`" % role, p.get("model") or "default") for role, p in resources.role_profiles(cwd).items() if p.get("agent") is not False]
-    return ["%s: %s" % (where, r) for where, alias in named for r in [model_alias.refusal(alias, models)] if r]
+    return [(where, alias, models) for where, alias in named]
+
+
+def model_aliases(cwd, activation):
+    """Every model alias a role names that is no provider + model pair of a provider this loop has. The same test as at a
+    session's start, so what the merge accepts starts."""
+    return ["%s: %s" % (where, r) for where, alias, models in named_aliases(cwd) for r in [model_alias.refusal(alias, models)] if r]
+
+
+def available_models(cwd, activation):
+    """Every model alias a role names whose model is not on its provider's list of the models it has now, as the last of
+    its sessions kept it (`provider_models`). A provider without a list is not checked here: its sessions' start is."""
+    return ["%s: %s" % (where, r) for where, alias, models in named_aliases(cwd) if not model_alias.refusal(alias, models)
+            for r in [provider_models.refusal(alias, models[alias])] if r]
 
 
 @contextlib.contextmanager
@@ -183,7 +196,8 @@ def sample_state():
             "goal": {"text": goal, "gate_accepted": gate is not None, "gate": gate}, "policy_params": c.params(),
             "engine_params": cfg["params"], "limits": cfg["limits"], "gate": cfg["gate"],
             "owner_requests": {"open": [], "recently_closed": []}, "no_progress": 0, "policymaker_sessions": [],
-            "outboxes": [], "audit_report": None, "audit_rev": None, "iterations": [], "startup_notices": []}
+            "outboxes": [], "audit_report": None, "audit_rev": None, "iterations": [], "startup_notices": [],
+            "provider_models": provider_models.lists()}
 
 
 def trigger_output():
@@ -262,7 +276,7 @@ def shaper_output(staged):
     return ["script shaper `%s`: `.session/tasks.json`: %s" % (role, e) for e in it.validate_tasks(doc)]
 
 
-RULES = [unknown_params, shaper, layer_rules, script_outputs, model_aliases]
+RULES = [unknown_params, shaper, layer_rules, script_outputs, model_aliases, available_models]
 NEEDS_GITHUB = (layer_rules, script_outputs)       # rules that run a policy script in the tokenless job: not where there is no running loop
 REPAIRS = {unknown_params: remove_unknown_params}       # rule -> repair(cwd) -> fixes, each {"file", "field", "value", "reason"}
 

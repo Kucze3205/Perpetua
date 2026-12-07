@@ -2,7 +2,8 @@
 # The shell half of the test provider (`example_provider.py`), staged as `provider.sh`: the scripted "Example CLI" itself.
 # `run` plays a short session on $WORK: one file written, the report, its timeline in Claude's stream shape through the
 # engine's filter (live in the log, `stream.ndjson` for the artifact) and its result in `provider-result.json`.
-# Its credential `EXAMPLE_TOKEN`: empty or `dead` is refused, `limited` has hit the usage limit, anything else is alive.
+# Its credential `EXAMPLE_TOKEN`: empty or `dead` is refused, `limited` has hit the usage limit, `nolist` cannot list its
+# models (`models` fails), anything else is alive. Its list does not have `example-retired`, which `model` still accepts.
 set -u
 TRUSTED="$(cd "$(dirname "$0")" && pwd)"
 OUT="${RUNNER_TEMP:-/tmp}"
@@ -13,9 +14,10 @@ case "${1:-}" in
   version) echo "example-cli 1.0.0"; exit 0 ;;
   credential) case "$TOKEN" in ""|dead) echo 401 ;; *) echo 200 ;; esac; exit 0 ;;
   model) if [ "${2:-}" = example-gone ] && [ -n "$TOKEN" ]; then echo unavailable; else echo available; fi; exit 0 ;;
+  models) if [ "$TOKEN" = nolist ]; then exit 1; fi; printf '%s\n' example-model-1 example-model-2 example-gone; exit 0 ;;
   limit) if [ "$TOKEN" = limited ]; then echo "true 2030-01-02T03:04:05Z"; else echo false; fi; exit 0 ;;
   run) ;;
-  *) echo "usage: provider.sh install VERSION | version | credential | limit | model NAME | run" >&2; exit 2 ;;
+  *) echo "usage: provider.sh install VERSION | version | credential | limit | models | model NAME | run" >&2; exit 2 ;;
 esac
 
 env | cut -d= -f1 > "$OUT/example-env"

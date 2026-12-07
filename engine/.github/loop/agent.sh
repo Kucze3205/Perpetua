@@ -39,7 +39,10 @@ fi
 # has is not an agent error and nothing runs on another one in its place. A regular role's task ends here (the epilogue
 # closes it `blocked`, `start:model-unavailable`); the Policymaker, the only one who can fix the alias, starts on the
 # provider's default model and finds what is wrong in `.session/model-unavailable.json`.
-if [ "$(bash "$TRUSTED/provider.sh" model "$MODEL")" = unavailable ]; then
+# A provider that lists the models it has now (`provider.sh models`, asked in the credential step) is held to its list:
+# a model outside it is unavailable without asking further. Without a list its `model` check decides.
+if { [ -f "$OUT/provider-models" ] && ! grep -qxF -- "$MODEL" "$OUT/provider-models"; } \
+   || [ "$(bash "$TRUSTED/provider.sh" model "$MODEL")" = unavailable ]; then
   echo "$MODEL" > "$OUT/model-unavailable"
   if [ "${ROLE:-}" != policymaker ]; then
     echo 1 > "$OUT/agent-exit"

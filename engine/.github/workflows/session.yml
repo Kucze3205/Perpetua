@@ -219,6 +219,8 @@ jobs:
     # from steps that end before the agent's starts, or only decide whether "Check the usage limit" runs
     outputs:
       credential: ${{ steps.credential.outputs.code }}
+      models: ${{ steps.credential.outputs.models }}
+      models_at: ${{ steps.credential.outputs.models_at }}
       exit: ${{ steps.ended.outputs.exit }}
       unavailable: ${{ steps.ended.outputs.unavailable }}
     env:
@@ -268,7 +270,7 @@ jobs:
       # before any code of the loop or the agent has run on this machine (a dead one is an outage, "Take in results" opens
       # it), the session and "Check the usage limit". A provider the owner added wires its secret on the same three steps:
       #   NAME: ${{ needs.prep.outputs.provider == 'PROVIDER' && secrets.NAME || '' }}
-      - name: Check the ${{ needs.prep.outputs.tool }} credential
+      - name: Check the ${{ needs.prep.outputs.tool }} credential and its models
         id: credential
         if: needs.prep.outputs.kind == 'agent'
         env:
@@ -278,6 +280,14 @@ jobs:
           echo "credential check: HTTP $code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           case "$code" in 401|403) echo dead=true >> "$GITHUB_OUTPUT" ;; esac
+          # the models the provider has now, when it lists them (`provider.sh models`): the agent's start checks its model
+          # against them, and "Take in results" keeps them for the policy check and the Policymaker (`provider_models.py`)
+          if [ "$code" = 200 ] && bash "$RUNNER_TEMP/trusted/provider.sh" models > "$RUNNER_TEMP/provider-models" 2>/dev/null; then
+            echo "models=$(tr '\n' ' ' < "$RUNNER_TEMP/provider-models")" >> "$GITHUB_OUTPUT"
+          else
+            rm -f "$RUNNER_TEMP/provider-models"
+          fi
+          echo "models_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - name: Install ${{ needs.prep.outputs.tool }} ${{ needs.prep.outputs.tool_version }}
         if: needs.prep.outputs.kind == 'agent' && steps.credential.outputs.dead != 'true'
         env:
@@ -518,6 +528,9 @@ jobs:
           CREDENTIAL: ${{ needs.session.outputs.credential }}
           # "true" when the provider told, before the agent started, that it no longer has the session's model
           MODEL_UNAVAILABLE: ${{ needs.session.outputs.unavailable }}
+          # the provider's list of the models it has now, from the same step (empty: it gave none), and when it was asked
+          MODELS: ${{ needs.session.outputs.models }}
+          MODELS_AT: ${{ needs.session.outputs.models_at }}
           LIMITED: ${{ needs.limit.outputs.limited }}
           LIMIT_RESET: ${{ needs.limit.outputs.reset }}
           POLICY_OK: ${{ needs.policy.outputs.ok }}

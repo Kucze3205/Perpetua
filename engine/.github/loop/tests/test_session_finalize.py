@@ -27,6 +27,7 @@ class EpilogueTest(SessionCase):
 
     def test_a_subscription_limit_parks_the_session_and_starts_the_clock(self):
         n = self.issue()
+        self.hub.limit = (True, c.now() + timedelta(hours=2))
         self.w.session(n, report=False, exit_code="1", result=self.limit_result())
         f = self.hub.report(n)
         self.assertEqual((f["status"], f["attempts"]), ("paused", "1"))

@@ -1,6 +1,7 @@
 """engine_update.py against real git repositories: python3 -m unittest discover -s skills/perpetua-setup"""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -96,6 +97,58 @@ class UpdateTest(unittest.TestCase):
         r = subprocess.run([sys.executable, SCRIPT, "merge", self.engine], cwd=self.loop, capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("perpetua/engine", r.stderr)
+
+
+REAL_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "engine")
+
+
+class CheckTest(unittest.TestCase):
+    """`check` after a merge, in a loop holding the real engine: it repairs what the engine's rules can and refuses the rest."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.loop = os.path.join(self.tmp, "loop")
+        shutil.copytree(REAL_ENGINE, self.loop, ignore=shutil.ignore_patterns("__pycache__"))
+        write(self.loop, "execution/profiles.yml", "orch:\n  agent: false\n  command: echo\n")
+        self.params("shaper: orch")
+        git(self.loop, "init", "-q")
+        git(self.loop, "add", "-A")
+        git(self.loop, "commit", "-qm", "loop")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def params(self, shaper_line):
+        text = read(self.loop, "policy/params.yml") if os.path.exists(os.path.join(self.loop, "policy/params.yml")) else ""
+        text = re.sub(r"(?m)^shaper:.*$", shaper_line, text, count=1)
+        write(self.loop, "policy/params.yml", text)
+
+    def run_check(self):
+        r = subprocess.run([sys.executable, SCRIPT, "check"], cwd=self.loop, capture_output=True, text=True)
+        return r.returncode, json.loads(r.stdout), r.stderr
+
+    def test_a_field_the_engine_no_longer_reads_is_removed_and_the_report_says_so(self):
+        text = read(self.loop, "policy/params.yml")
+        write(self.loop, "policy/params.yml", text.replace("  fix_rounds: 2 ", "  merge_conflict_retries: 3\n  fix_rounds: 2 "))
+        code, report, _ = self.run_check()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["status"], "passes")
+        self.assertEqual([(f["field"], f["value"]) for f in report["fixes"]], [("limits.merge_conflict_retries", 3)])
+        self.assertEqual(report["definitions"], ["policy/params.yml"])
+        self.assertEqual(read(self.loop, "policy/params.yml"), text)
+        self.assertEqual(self.run_check()[1]["fixes"], [])
+
+    def test_a_clean_policy_passes_with_nothing_to_report(self):
+        code, report, _ = self.run_check()
+        self.assertEqual((code, report["status"], report["fixes"], report["definitions"]), (0, "passes", [], []))
+
+    def test_a_refusal_no_rule_can_repair_fails_the_update_and_is_left_alone(self):
+        self.params("shaper: ghost")
+        before = read(self.loop, "policy/params.yml")
+        code, report, _ = self.run_check()
+        self.assertEqual((code, report["status"], report["fixes"]), (1, "refused", []))
+        self.assertIn("shaper `ghost`", report["reasons"][0])
+        self.assertEqual(read(self.loop, "policy/params.yml"), before)
 
 
 if __name__ == "__main__":
